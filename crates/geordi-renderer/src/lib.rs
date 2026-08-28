@@ -627,7 +627,13 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
                 }
             }
             "Text" => {
-                // Text rendering hook
+                if let Some(props) = &node.text_props {
+                    let fill = parse_fill(&node.id, &props.fill)?;
+                    let scale = (props.font_size / 14.0).max(1.0).round() as usize;
+                    let x = props.x.max(0.0).round() as usize;
+                    let y = props.y.max(0.0).round() as usize;
+                    draw_text_string(&mut image, x, y, scale, &props.content, fill)?;
+                }
             }
             "Mesh3D" => {
                 // Mesh3D rendering hook
@@ -637,6 +643,276 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
     }
 
     Ok(image)
+}
+
+fn draw_text_string(
+    image: &mut RenderedImage,
+    start_x: usize,
+    start_y: usize,
+    scale: usize,
+    text: &str,
+    color: [u8; 4],
+) -> Result<(), GeordiRenderError> {
+    let char_width = 6 * scale;
+    let mut current_x = start_x;
+
+    for character in text.chars() {
+        draw_glyph_char(image, current_x, start_y, scale, character, color)?;
+        current_x = current_x.saturating_add(char_width);
+    }
+
+    Ok(())
+}
+
+fn draw_glyph_char(
+    image: &mut RenderedImage,
+    x: usize,
+    y: usize,
+    scale: usize,
+    character: char,
+    color: [u8; 4],
+) -> Result<(), GeordiRenderError> {
+    let stroke = scale.max(1);
+    let h = 8 * scale;
+    let w = 5 * scale;
+
+    match character.to_ascii_uppercase() {
+        'A' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+        }
+        'B' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+        }
+        'C' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        'D' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+        }
+        'E' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        'F' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+        }
+        'G' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y + h / 2, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x + w / 2, y + h / 2, w / 2, stroke, color)?;
+        }
+        'H' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+        }
+        'I' => {
+            fill_rect_pixels(image, x + w / 2, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        'J' => {
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, stroke, h / 2, color)?;
+        }
+        'K' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + stroke, y + h / 2, stroke, stroke, color)?;
+            fill_rect_pixels(image, x + 2 * stroke, y + h / 4, stroke, stroke, color)?;
+            fill_rect_pixels(image, x + 3 * stroke, y, stroke, stroke, color)?;
+            fill_rect_pixels(image, x + 2 * stroke, y + 3 * h / 4, stroke, stroke, color)?;
+            fill_rect_pixels(image, x + 3 * stroke, y + h - stroke, stroke, stroke, color)?;
+        }
+        'L' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        'M' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w / 2, y + stroke, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+        }
+        'N' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, stroke, color)?;
+        }
+        'O' | '0' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        'P' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h / 2, color)?;
+        }
+        'R' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x + w - stroke, y + h / 2, stroke, h / 2, color)?;
+        }
+        'S' | '5' => {
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y + h / 2, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        'T' => {
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x + w / 2, y, stroke, h, color)?;
+        }
+        'U' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        'V' => {
+            fill_rect_pixels(image, x, y, stroke, 3 * h / 4, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, 3 * h / 4, color)?;
+            fill_rect_pixels(image, x + w / 2, y + h - stroke, stroke, stroke, color)?;
+        }
+        'W' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        'X' => {
+            fill_rect_pixels(image, x, y, stroke, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, stroke, color)?;
+            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, stroke, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y + h - stroke, stroke, stroke, color)?;
+        }
+        'Y' => {
+            fill_rect_pixels(image, x, y, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, h / 2, color)?;
+        }
+        'Z' | '2' => {
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        '1' => {
+            fill_rect_pixels(image, x + w / 2, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w / 4, y + stroke, stroke, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        '3' => {
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+        }
+        '4' => {
+            fill_rect_pixels(image, x, y, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+        }
+        '6' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y + h / 2, stroke, h / 2, color)?;
+        }
+        '7' => {
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+        }
+        '8' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        '9' => {
+            fill_rect_pixels(image, x, y, stroke, h / 2, color)?;
+            fill_rect_pixels(image, x, y, w, stroke, color)?;
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
+        }
+        ':' => {
+            fill_rect_pixels(image, x + w / 2, y + h / 4, stroke, stroke, color)?;
+            fill_rect_pixels(image, x + w / 2, y + 3 * h / 4, stroke, stroke, color)?;
+        }
+        '-' => {
+            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+        }
+        '[' => {
+            fill_rect_pixels(image, x, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w / 2, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w / 2, stroke, color)?;
+        }
+        ']' => {
+            fill_rect_pixels(image, x + w / 2, y, stroke, h, color)?;
+            fill_rect_pixels(image, x, y, w / 2, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, w / 2, stroke, color)?;
+        }
+        '.' => {
+            fill_rect_pixels(image, x + w / 2, y + h - stroke, stroke, stroke, color)?;
+        }
+        '/' => {
+            fill_rect_pixels(image, x + w - stroke, y, stroke, stroke, color)?;
+            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, stroke, color)?;
+            fill_rect_pixels(image, x, y + h - stroke, stroke, stroke, color)?;
+        }
+        _ => {}
+    }
+
+    Ok(())
+}
+
+fn fill_rect_pixels(
+    image: &mut RenderedImage,
+    start_x: usize,
+    start_y: usize,
+    width: usize,
+    height: usize,
+    color: [u8; 4],
+) -> Result<(), GeordiRenderError> {
+    let end_x = (start_x + width).min(image.width);
+    let end_y = (start_y + height).min(image.height);
+
+    for y in start_y..end_y {
+        for x in start_x..end_x {
+            image.set_pixel(x, y, color)?;
+        }
+    }
+
+    Ok(())
 }
 
 /// Render a strict text fixture from validated outline evidence into deterministic RGBA8 pixels.
