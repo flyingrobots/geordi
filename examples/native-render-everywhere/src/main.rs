@@ -167,6 +167,12 @@ impl NativeArgs {
                 mode: NativeMode::StrictTextSmoke,
                 strict_text_evidence_path: None,
             }),
+            [flag, fixture_dir] if flag == OsStr::new("--composite") => Ok(Self {
+                fixture_dir: PathBuf::from(fixture_dir),
+                frame_index: 0,
+                mode: NativeMode::Window,
+                strict_text_evidence_path: None,
+            }),
             [flag] if flag == OsStr::new("--demo") => Ok(Self {
                 fixture_dir: PathBuf::new(),
                 frame_index: 0,
