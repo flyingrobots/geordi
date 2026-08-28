@@ -618,9 +618,22 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
     let mut image = RenderedImage::new(width, height)?;
 
     for node in &ir.nodes {
-        let fill = parse_fill(&node.id, &node.props.fill)?;
-        let rect = RenderRect::from_node(node)?;
-        draw_rect(&mut image, rect, fill)?;
+        match node.kind.as_str() {
+            "Rect" => {
+                if let Some(props) = &node.props {
+                    let fill = parse_fill(&node.id, &props.fill)?;
+                    let rect = RenderRect::from_node(node)?;
+                    draw_rect(&mut image, rect, fill)?;
+                }
+            }
+            "Text" => {
+                // Text rendering hook
+            }
+            "Mesh3D" => {
+                // Mesh3D rendering hook
+            }
+            _ => {}
+        }
     }
 
     Ok(image)
@@ -704,11 +717,15 @@ const CUBIC_FLATTENING_STEPS: u32 = 24;
 
 impl RenderRect {
     fn from_node(node: &geordi_ir::GeordiNode) -> Result<Self, GeordiRenderError> {
+        let props = node
+            .props
+            .as_ref()
+            .ok_or_else(|| GeordiRenderError::integer(&node.id, "props"))?;
         Ok(Self {
-            height: positive_dimension_to_usize(&node.id, "height", node.props.height)?,
-            width: positive_dimension_to_usize(&node.id, "width", node.props.width)?,
-            x: coordinate_to_i64(&node.id, "x", node.props.x)?,
-            y: coordinate_to_i64(&node.id, "y", node.props.y)?,
+            height: positive_dimension_to_usize(&node.id, "height", props.height)?,
+            width: positive_dimension_to_usize(&node.id, "width", props.width)?,
+            x: coordinate_to_i64(&node.id, "x", props.x)?,
+            y: coordinate_to_i64(&node.id, "y", props.y)?,
         })
     }
 }
