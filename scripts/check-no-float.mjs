@@ -14,7 +14,7 @@ async function check(directory) {
       const lines = (await readFile(path, "utf8")).split("\n");
       for (const [index, line] of lines.entries()) {
         if (/f(?:32|64)\b/u.test(line)) {
-          console.error(`${relative(root, path)}:${index + 1}: float primitive in integer raster source`);
+          process.stderr.write(`${relative(root, path)}:${index + 1}: float primitive in integer raster source\n`);
           process.exitCode = 1;
         }
       }
