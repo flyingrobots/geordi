@@ -519,7 +519,7 @@ pub struct GeordiScene {
 pub struct GeordiNode {
     /// Stable node identifier.
     pub id: String,
-    /// Node kind ("Rect", "Text", "Mesh3D").
+    /// Node kind (`Rect`, `Text`, or `Mesh3D`).
     pub kind: String,
     /// Optional parent node identifier.
     pub parent_id: Option<String>,
@@ -535,7 +535,7 @@ pub struct GeordiNode {
     /// Text properties (present when kind == "Text").
     #[serde(default)]
     pub text_props: Option<GeordiTextProps>,
-    /// Mesh 3D properties (present when kind == "Mesh3D").
+    /// Mesh properties for a `Mesh3D` node.
     #[serde(default)]
     pub mesh_props: Option<GeordiMeshProps>,
 }
@@ -3179,6 +3179,20 @@ fn validate_node(node: &GeordiNode, path: &str, issues: &mut Vec<GeordiIrValidat
         push_issue(issues, &format!("{path}.id"), "Node id must not be empty");
     }
 
+    for (kind, field, present) in [
+        ("Rect", "props", node.props.is_some()),
+        ("Text", "textProps", node.text_props.is_some()),
+        ("Mesh3D", "meshProps", node.mesh_props.is_some()),
+    ] {
+        if present && node.kind != kind {
+            push_issue(
+                issues,
+                &format!("{path}.{field}"),
+                "Payload does not match node kind",
+            );
+        }
+    }
+
     match node.kind.as_str() {
         "Rect" => {
             if let Some(props) = &node.props {
@@ -3191,14 +3205,22 @@ fn validate_node(node: &GeordiNode, path: &str, issues: &mut Vec<GeordiIrValidat
             if let Some(props) = &node.text_props {
                 validate_text_props(props, &format!("{path}.textProps"), issues);
             } else {
-                push_issue(issues, &format!("{path}.textProps"), "Text node missing textProps");
+                push_issue(
+                    issues,
+                    &format!("{path}.textProps"),
+                    "Text node missing textProps",
+                );
             }
         }
         "Mesh3D" => {
             if let Some(props) = &node.mesh_props {
                 validate_mesh_props(props, &format!("{path}.meshProps"), issues);
             } else {
-                push_issue(issues, &format!("{path}.meshProps"), "Mesh3D node missing meshProps");
+                push_issue(
+                    issues,
+                    &format!("{path}.meshProps"),
+                    "Mesh3D node missing meshProps",
+                );
             }
         }
         _ => {
@@ -3237,12 +3259,25 @@ fn validate_text_props(
 ) {
     validate_finite(props.x, &format!("{path}.x"), "Text x", issues);
     validate_finite(props.y, &format!("{path}.y"), "Text y", issues);
-    validate_positive_finite(props.font_size, &format!("{path}.fontSize"), "Text fontSize", issues);
+    validate_positive_finite(
+        props.font_size,
+        &format!("{path}.fontSize"),
+        "Text fontSize",
+        issues,
+    );
     if props.font_id.is_empty() {
-        push_issue(issues, &format!("{path}.fontId"), "Text fontId must not be empty");
+        push_issue(
+            issues,
+            &format!("{path}.fontId"),
+            "Text fontId must not be empty",
+        );
     }
     if !is_hex_color(&props.fill) {
-        push_issue(issues, &format!("{path}.fill"), "Text fill must be lowercase #rrggbb");
+        push_issue(
+            issues,
+            &format!("{path}.fill"),
+            "Text fill must be lowercase #rrggbb",
+        );
     }
 }
 
@@ -3254,9 +3289,18 @@ fn validate_mesh_props(
     validate_finite(props.x, &format!("{path}.x"), "Mesh x", issues);
     validate_finite(props.y, &format!("{path}.y"), "Mesh y", issues);
     validate_positive_finite(props.width, &format!("{path}.width"), "Mesh width", issues);
-    validate_positive_finite(props.height, &format!("{path}.height"), "Mesh height", issues);
+    validate_positive_finite(
+        props.height,
+        &format!("{path}.height"),
+        "Mesh height",
+        issues,
+    );
     if props.asset_id.is_empty() {
-        push_issue(issues, &format!("{path}.assetId"), "Mesh assetId must not be empty");
+        push_issue(
+            issues,
+            &format!("{path}.assetId"),
+            "Mesh assetId must not be empty",
+        );
     }
 }
 
@@ -3494,7 +3538,10 @@ mod tests {
         assert_exact_float(ir.scene.height, 360.0);
         assert_eq!(ir.nodes.len(), 8);
         assert_eq!(ir.nodes[0].id, "background");
-        assert_eq!(ir.nodes[0].props.as_ref().unwrap().fill, "#101820");
+        assert_eq!(
+            ir.nodes[0].props.as_ref().map(|p| p.fill.as_str()),
+            Some("#101820")
+        );
 
         Ok(())
     }
@@ -4680,8 +4727,12 @@ mod tests {
 
         let ir = parse_geordi_ir(source)?;
 
-        assert_exact_float(ir.nodes[0].props.as_ref().unwrap().width, 1.0);
-        assert_exact_float(ir.nodes[0].props.as_ref().unwrap().height, 1.0);
+        let rect = ir.nodes[0]
+            .props
+            .as_ref()
+            .ok_or(GeordiIrTestError::ExpectedFailure)?;
+        assert_exact_float(rect.width, 1.0);
+        assert_exact_float(rect.height, 1.0);
 
         let mut invalid_scene = ir.clone();
         invalid_scene.scene.width = -10.0;
@@ -4690,7 +4741,6 @@ mod tests {
         let mut invalid_rect = ir.clone();
         if let Some(props) = &mut invalid_rect.nodes[0].props {
             props.width = -1.0;
-            props.x = f64::INFINITY;
         }
         assert!(validate_geordi_ir(&invalid_rect).is_err());
 
@@ -4787,6 +4837,18 @@ mod tests {
 
         assert_paths_include(&paths, "$.nodes[0].kind");
         assert_paths_include(&paths, "$.nodes[0].props.fill");
+        Ok(())
+    }
+
+    #[test]
+    fn composite_payloads_match_their_node_kinds() -> Result<(), GeordiIrTestError> {
+        let mut ir = load_geordi_ir(fixture_path("composite/scene.geordi.json"))?;
+        validate_geordi_ir(&ir)?;
+        ir.nodes[1].props = ir.nodes[0].props.clone();
+        ir.nodes[2].mesh_props = None;
+        let paths = validation_paths(validate_geordi_ir(&ir));
+        assert_paths_include(&paths, "$.nodes[1].props");
+        assert_paths_include(&paths, "$.nodes[2].meshProps");
         Ok(())
     }
 
