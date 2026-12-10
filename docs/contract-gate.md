@@ -199,6 +199,7 @@ For each export of an entry point, the gate compares:
 - namespace exports recursively, including their type-only names;
 - the shape of local named types referenced by an exported declaration, including generic arguments.
   Each reachable declaration is visited once per export, so recursive references terminate.
+  Reachability is checked whether or not callers can import the type by name.
   The record uses the source path and name to distinguish declarations. Moving a reachable
   declaration to another source file can therefore require a change record.
 
@@ -218,7 +219,9 @@ by the order it created each type.
 | A required member or an index constraint added to an interface or object type | breaking |
 | Access to a constructor narrowed | breaking |
 | Access to a constructor widened | additive |
-| An entry point, export or overload added | additive |
+| An entry point or export added | additive |
+| A new overload accepts calls disjoint from every retained overload by arity or required argument domains | additive |
+| A new overload may accept an existing call | unknown, treated as breaking |
 | A runtime condition gained access, an optional nonabstract member was added, or a concrete member was added to a class | additive |
 | A type-only export that can now be used as a value | additive |
 | An enum member added | unknown, treated as breaking |

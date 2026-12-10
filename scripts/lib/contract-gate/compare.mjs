@@ -409,8 +409,21 @@ function diffEntries(base, head, out) {
   }
 }
 
+function overloadsMayOverlap(added, retained) {
+  const required = Math.max(added.min, retained.min);
+  if (required > Math.min(added.max, retained.max)) return false;
+  for (let index = 0; index < required; index++) {
+    const left = added.domains[index];
+    const right = retained.domains[index];
+    if (left && right && !left.some((domain) => right.includes(domain))) return false;
+  }
+  return true;
+}
+
 /** Overloads: one signature on each side that differs is a changed signature; otherwise compare retained order and added or removed signatures. */
-function diffSignatures(item, before, after, out, what) {
+function diffSignatures(item, base, head, out, what) {
+  const before = base.map((signature) => signature.text);
+  const after = head.map((signature) => signature.text);
   if (before.length === 1 && after.length === 1) {
     if (before[0] !== after[0]) {
       out.push(tsDifference(item, 'changed', 'breaking', `the ${what} changed`, before[0], after[0]));
@@ -425,12 +438,15 @@ function diffSignatures(item, before, after, out, what) {
   for (const signature of before.filter((entry) => !after.includes(entry))) {
     out.push(tsDifference(item, 'removed', 'breaking', after.length === 0 ? `the ${what} was removed` : `an overload of the ${what} was removed or changed: calls that matched it may no longer compile`, signature, null));
   }
-  for (const signature of after.filter((entry) => !before.includes(entry))) {
-    out.push(
-      before.length === 0
-        ? tsDifference(item, 'added', 'unknown', `a ${what} was added to an item that had none`, null, signature)
-        : tsDifference(item, 'added', 'additive', `an overload of the ${what} was added`, null, signature),
-    );
+  const retained = head.filter((signature) => before.includes(signature.text));
+  for (const added of head.filter((signature) => !before.includes(signature.text))) {
+    if (before.length === 0) {
+      out.push(tsDifference(item, 'added', 'unknown', `a ${what} was added to an item that had none`, null, added.text));
+    } else if (retained.some((existing) => overloadsMayOverlap(added, existing))) {
+      out.push(tsDifference(item, 'added', 'unknown', `an added overload of the ${what} may overlap an existing call and change its interpretation`, null, added.text));
+    } else {
+      out.push(tsDifference(item, 'added', 'additive', `an overload of the ${what} was added`, null, added.text));
+    }
   }
 }
 

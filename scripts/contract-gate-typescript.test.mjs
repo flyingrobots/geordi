@@ -596,3 +596,34 @@ test('a new index signature constrains variables with extra properties', () => {
   const recorded = compare(base, { ...head, 'contracts/changes/2026-11-23-demo.json': record(CONTRACT, 'additive') });
   assert.deepEqual(codes(recorded), ['GEORDI_E_CONTRACT_RECORD_UNDERSTATED']);
 });
+
+test('prototype is a public property on interfaces, aliases and class instances', () => {
+  for (const [kind, declaration] of [['Options', 'interface Options'], ['Alias', 'type Alias ='], ['Instance', 'declare class Instance']]) {
+    const tree = (fields) => apiTree(`export ${declaration} { size: number; ${fields} }`);
+    const run = compare(tree('prototype: string;'), tree(''));
+    assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+    assert.equal(differenceOf(run, `member ${kind}.prototype`)?.classification, 'breaking');
+  }
+});
+
+test('exporting an already reachable type is additive while its shape remains checked', () => {
+  const tree = (field, expose) => apiTree(`interface Result { ${field}: number; next?: Result } export declare function read(): Promise<Result>; ${expose ? 'export type {Result};' : ''}`);
+  const recordPath = 'contracts/changes/2026-11-23-demo.json';
+  const exposed = { ...tree('value', true), [recordPath]: record(CONTRACT, 'additive') };
+  const run = compare(tree('value', false), exposed);
+  assert.equal(run.status, 0, stringifyJson(run.differences));
+  assert.equal(differenceOf(run, 'export Result')?.classification, 'additive');
+  assert.deepEqual(codes(compare(tree('value', false), { ...tree('count', true), [recordPath]: record(CONTRACT, 'additive') })), ['GEORDI_E_CONTRACT_RECORD_UNDERSTATED']);
+});
+
+test('an overlapping overload can change existing calls while a disjoint overload is additive', () => {
+  const broad = 'export declare function hashString(input: string): string;';
+  const narrow = 'export declare function hashString(input: "version"): Uint8Array;';
+  const disjoint = 'export declare function hashString(input: Uint8Array): Uint8Array;';
+  const withRecord = (source) => ({ ...apiTree(source), 'contracts/changes/2026-11-23-demo.json': record(CONTRACT, 'additive') });
+  const incompatible = compare(apiTree(broad), withRecord(narrow + broad));
+  assert.deepEqual(codes(incompatible), ['GEORDI_E_CONTRACT_RECORD_UNDERSTATED']);
+  const compatible = compare(apiTree(broad), withRecord(disjoint + broad));
+  assert.equal(compatible.status, 0, stringifyJson(compatible.differences));
+  assert.equal(differenceOf(compatible, 'signature hashString')?.classification, 'additive');
+});

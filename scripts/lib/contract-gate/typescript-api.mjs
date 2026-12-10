@@ -503,12 +503,13 @@ function normaliseText(text, treeRoot, installRoot) {
 // ---------------------------------------------------------------------------------------------
 
 class Reader {
-  constructor(ts, checker, treeRoot, installRoot) {
+  constructor(ts, program, treeRoot, installRoot) {
     this.ts = ts;
-    this.checker = checker;
+    this.program = program;
+    this.checker = program.getTypeChecker();
     this.treeRoot = treeRoot;
     this.installRoot = installRoot;
-    this.publicSymbols = new Set();
+    this.rootSymbol = null;
     this.references = new Map();
     const flags = ts.NodeBuilderFlags;
     this.nodeFlags = flags.NoTruncation | flags.UseAliasDefinedOutsideCurrentScope | flags.WriteTypeArgumentsOfSignature | flags.IgnoreErrors;
@@ -558,7 +559,7 @@ class Reader {
     if (!symbol) return;
     const { ts, checker } = this;
     const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-    if (this.publicSymbols.has(target) || this.references.has(target)) return;
+    if (target === this.rootSymbol || this.references.has(target)) return;
     if (!(target.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Enum))) return;
     const declaration = target.declarations?.[0];
     if (declaration === undefined) return;
@@ -612,8 +613,46 @@ class Reader {
     return `${this.typeParameters(signature.getTypeParameters())}(${parameters.join(', ')}) => ${returns}`;
   }
 
+  /** Broad, disjoint argument domains. Structural and generic types are left unknown. */
+  argumentDomains(type) {
+    const { ts, checker } = this;
+    const options = this.program.getCompilerOptions();
+    // With loose null checks, null and undefined are accepted across primitive domains.
+    if (!(options.strictNullChecks ?? options.strict)) return null;
+    if (type.isUnion()) {
+      const parts = type.types.map((part) => this.argumentDomains(part));
+      return parts.includes(null) ? null : parts.flat();
+    }
+    const domains = [
+      [ts.TypeFlags.StringLike, 'string'], [ts.TypeFlags.NumberLike, 'number'],
+      [ts.TypeFlags.BooleanLike, 'boolean'], [ts.TypeFlags.BigIntLike, 'bigint'],
+      [ts.TypeFlags.ESSymbolLike, 'symbol'], [ts.TypeFlags.Null, 'null'],
+      [ts.TypeFlags.Undefined | ts.TypeFlags.Void, 'undefined'], [ts.TypeFlags.NonPrimitive, 'object'],
+    ];
+    for (const [flag, domain] of domains) {
+      if (type.flags & flag) return [domain];
+    }
+    // Library arrays and typed arrays exclude primitives. Arbitrary interfaces can also
+    // describe primitives (e.g. { length: number } describes a string).
+    if (checker.isArrayType(type) || checker.isTupleType(type)) return ['object'];
+    if (type.symbol?.declarations?.some((d) => this.program.isSourceFileDefaultLibrary(d.getSourceFile())) &&
+        /^(?:Uint(?:8|8Clamped|16|32)|Int(?:8|16|32)|Float(?:16|32|64)|BigInt64|BigUint64)Array$/u.test(type.symbol.name)) return ['object'];
+    return null;
+  }
+
   signatures(type, kind) {
-    return this.checker.getSignaturesOfType(type, kind).map((signature) => this.signature(signature));
+    const signatures = this.checker.getSignaturesOfType(type, kind);
+    return signatures.map((signature) => {
+      const text = this.signature(signature);
+      if (signatures.length === 1) return { text };
+      const parameters = signature.getParameters();
+      const rest = parameters.at(-1)?.valueDeclaration?.dotDotDotToken !== undefined;
+      return {
+        text,
+        min: rest ? 0 : signature.minArgumentCount, max: rest ? Infinity : parameters.length,
+        domains: parameters.map((parameter, index) => rest && index === parameters.length - 1 ? null : this.argumentDomains(this.checker.getTypeOfSymbol(parameter))),
+      };
+    });
   }
 
   /** Public members of an object type: name -> { optional, readonly, method, text }. */
@@ -622,7 +661,7 @@ class Reader {
     const members = new Map();
     for (const property of checker.getPropertiesOfType(type)) {
       const name = property.name;
-      if (name.startsWith('__#') || name === 'prototype') {
+      if (name.startsWith('__#') || (property.flags & ts.SymbolFlags.Prototype) !== 0) {
         continue;
       }
       const declaration = property.valueDeclaration ?? property.declarations?.[0];
@@ -642,7 +681,7 @@ class Reader {
       const setter = property.declarations?.find((node) => ts.isSetAccessorDeclaration(node));
       const writeParameter = setter?.parameters.at(-1);
       const writeType = writeParameter === undefined ? '' : `; set: ${this.type(checker.getTypeAtLocation(writeParameter))}`;
-      const body = method ? calls.join('; ') : this.type(memberType) + writeType;
+      const body = method ? calls.map((call) => call.text).join('; ') : this.type(memberType) + writeType;
       const header = `${protectedMember ? 'protected ' : ''}${abstract ? 'abstract ' : ''}${readonly ? 'readonly ' : ''}${method ? 'method ' : ''}${name}${optional ? '?' : ''}`;
       const text = `${header}: ${body}`;
       members.set(name, { optional, readonly, method, abstract, owner, text, header, calls });
@@ -789,8 +828,8 @@ function readEntry(ts, program, reader, entryFile, probeFile, names, entryLabel,
   }
   const exports = new Map();
   const namesAndTargets = [...moduleExports(ts, checker, moduleSymbol)];
-  reader.publicSymbols = new Set(namesAndTargets.map(({ target }) => target));
   for (const { name, target } of namesAndTargets) {
+    reader.rootSymbol = target;
     reader.references.clear();
     exports.set(name, reader.describe(target, typeOnly.has(name)));
     // Map iteration also visits references discovered by describe(), once per symbol.
@@ -906,7 +945,7 @@ function readProgram(ts, tree, pkg, resolver, installRoot, config, jobEntries, e
     probes.set(probeFile, probeSource(entry.absolute, probeFile, candidates));
   });
   const program = ts.createProgram({ rootNames: [...jobEntries.map((entry) => entry.absolute), ...probes.keys()], options, host: createHost(ts, options, resolver, probes), oldProgram: plain });
-  const reader = new Reader(ts, program.getTypeChecker(), tree.dir, installRoot);
+  const reader = new Reader(ts, program, tree.dir, installRoot);
   const problems = [];
   for (const entry of jobEntries) {
     const { probeFile, candidates } = names.get(entry.subpath);
