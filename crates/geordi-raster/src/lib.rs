@@ -1,3 +1,36 @@
 //! Integer coordinates for the Geordi raster profile.
 #![no_std]
-use bunny_num as _;
+#![deny(
+    clippy::float_arithmetic,
+    clippy::float_cmp,
+    clippy::cast_precision_loss
+)]
+
+use bunny_num::FixedQ32_32;
+use core::num::TryFromIntError;
+
+/// Signed Q24.8 device coordinate. One raw unit is 1/256 of a device pixel.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct RasterCoord(i32);
+
+impl RasterCoord {
+    /// Returns the signed count of 1/256-pixel steps.
+    #[must_use]
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+}
+
+impl TryFrom<FixedQ32_32> for RasterCoord {
+    type Error = TryFromIntError;
+
+    /// Rounds to the nearest raster step, breaking ties toward positive infinity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the rounded coordinate is outside the signed Q24.8 range.
+    fn try_from(value: FixedQ32_32) -> Result<Self, Self::Error> {
+        let rounded = (i128::from(value.raw()) + (1 << 23)) >> 24;
+        i32::try_from(rounded).map(Self)
+    }
+}
