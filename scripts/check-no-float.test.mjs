@@ -94,4 +94,18 @@ test('compiled local type gate rejects target-specific inferred method returns',
   assert.equal(rejected.status, 1, rejected.stderr);
   assert.match(rejected.stderr, /host: fn host_ticks.*float-typed local/);
   assert.match(rejected.stderr, /wasm32-unknown-unknown: fn wasm_ticks.*float-typed local/);
+  // Production contains only the integer control. Only unit-test compilation
+  // exposes these float-returning methods to rustc.
+  writeFileSync(lib, [
+    '#![no_std]', compare,
+    '#[cfg(all(test, not(target_arch="wasm32")))]',
+    inferred.replace('ticks(', 'host_test_ticks('),
+    '#[cfg(all(test, target_arch="wasm32"))]',
+    inferred.replace('ticks(', 'wasm_test_ticks('),
+  ].join('\n'));
+  const rejectedTests = inspect();
+  assert.equal(rejectedTests.status, 1, rejectedTests.stderr);
+  assert.doesNotMatch(rejectedTests.stderr, /^(?:host|wasm32-unknown-unknown): .*float-typed local/m);
+  assert.match(rejectedTests.stderr, /host unit tests: fn host_test_ticks.*float-typed local/);
+  assert.match(rejectedTests.stderr, /wasm32-unknown-unknown unit tests: fn wasm_test_ticks.*float-typed local/);
 });
