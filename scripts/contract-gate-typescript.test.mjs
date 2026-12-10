@@ -509,3 +509,51 @@ test('abstract class members introduce obligations for existing subclasses', () 
   const changed = compare(tree('render(): void {}'), tree('abstract render(): void;'));
   assert.equal(differenceOf(changed, 'member Renderer.render')?.classification, 'breaking');
 });
+
+test('condition-specific declarations compare CommonJS exports independently', () => {
+  const tree = (source) => apiTree('export const shared = 1;', {
+    'packages/api/src/common.cts': source,
+    'packages/api/src/common.ts': 'export const decoy = 1;',
+    'packages/api/package.json': {
+      ...apiTree()['packages/api/package.json'],
+      exports: { '.': {
+        import: { types: './dist/index.d.ts', default: './dist/index.js' },
+        require: { types: './dist/common.d.cts', default: './dist/common.cjs' },
+      } },
+    },
+  });
+  const run = compare(tree('export const commonOnly = 1;'), tree('export {};'));
+  assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+  assert.ok(run.differences.some((d) => d.item.includes('require') && d.item.includes('commonOnly') && d.classification === 'breaking'));
+  const dual = tree('export const commonOnly = 1;');
+  const esm = tree('export const commonOnly = 1;');
+  delete esm['packages/api/package.json'].exports['.'].require;
+  const added = compare(esm, dual);
+  assert.ok(added.differences.length > 0);
+  assert.ok(added.differences.every((d) => d.classification === 'additive'), stringifyJson(added.differences));
+  const consumer = { ...dual, ...pkg('dep', '@demo/dep', { 'index.ts': 'export * from "@demo/api";' }) };
+  const ambiguous = compare(consumer, consumer);
+  assert.ok(ambiguous.stderr.some((line) => line.code === 'GEORDI_E_CONTRACT_GATE_SNAPSHOT'));
+});
+
+test('package-local named return types retain their reachable recursive shape', () => {
+  const tree = (field) => apiTree(`interface Result { ${field}: number; next?: Result; } export declare function read(): Promise<Result>;`);
+  const run = compare(tree('value'), tree('count'));
+  assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+  assert.ok(run.differences.some((d) => d.classification === 'breaking' && d.item.includes('read') && (d.item.includes('value') || d.before?.includes('value'))));
+});
+
+test('setter write types are compared separately from getter read types', () => {
+  const tree = (type) => apiTree(`export declare class Box { get value(): string; set value(x: ${type}); }`);
+  const run = compare(tree('string | number'), tree('string'));
+  assert.equal(differenceOf(run, 'member Box.value')?.classification, 'breaking');
+});
+
+test('method overload additions, removals and relative order match free-function rules', () => {
+  const tree = (overloads) => apiTree(`export interface Parser { ${overloads} }`);
+  const str = 'parse(x: string): string;';
+  const num = 'parse(x: number): number;';
+  assert.equal(differenceOf(compare(tree(str), tree(str + num)), 'member Parser.parse')?.classification, 'additive');
+  assert.equal(differenceOf(compare(tree(str + num), tree(str)), 'member Parser.parse')?.classification, 'breaking');
+  assert.equal(differenceOf(compare(tree(str + num), tree(num + str)), 'member Parser.parse')?.classification, 'breaking');
+});

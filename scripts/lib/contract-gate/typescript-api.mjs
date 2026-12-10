@@ -133,6 +133,23 @@ function runtimeBranches(value, conditions = []) {
     .flatMap(([condition, target]) => runtimeBranches(target, condition === 'default' ? conditions : [...conditions, condition]));
 }
 
+/** Declaration sources by condition. A matching types/default leaf ends lookup in its object. */
+function declarationVariants(value, conditions = [], explicit = false) {
+  if (typeof value === 'string') return [{ conditions, target: value, explicit }];
+  if (value === null || typeof value !== 'object') return [];
+  const variants = [];
+  for (const [condition, target] of Object.entries(value)) {
+    const unconditional = condition === 'types' || condition === 'default';
+    variants.push(...declarationVariants(target, unconditional ? conditions : [...conditions, condition], explicit || condition === 'types'));
+    if (unconditional && (typeof target === 'string' || target === null)) break;
+  }
+  return variants;
+}
+
+function exportTargets(value) {
+  return { ...conditionTargets(value), branches: runtimeBranches(value), variants: declarationVariants(value) };
+}
+
 /** The `types` target of an export condition object, or its import/default target. */
 function conditionTargets(value) {
   if (typeof value === 'string') {
@@ -168,17 +185,17 @@ function entryPoints(manifest) {
     const types = typeof manifest.types === 'string' ? manifest.types : typeof manifest.typings === 'string' ? manifest.typings : null;
     const runtime = typeof manifest.main === 'string' ? manifest.main : null;
     if (types !== null || runtime !== null) {
-      entries.set('.', { types, runtime, branches: runtimeBranches(runtime) });
+      entries.set('.', { types, runtime, branches: runtimeBranches(runtime), variants: [] });
     }
     return entries;
   }
   const isSubpathMap = typeof exports === 'object' && exports !== null && !Array.isArray(exports) && Object.keys(exports).some((key) => key.startsWith('.'));
   if (!isSubpathMap) {
-    entries.set('.', { ...conditionTargets(exports), branches: runtimeBranches(exports) });
+    entries.set('.', exportTargets(exports));
     return entries;
   }
   for (const subpath of Object.keys(exports).sort()) {
-    entries.set(subpath, { ...conditionTargets(exports[subpath]), branches: runtimeBranches(exports[subpath]) });
+    entries.set(subpath, exportTargets(exports[subpath]));
   }
   return entries;
 }
@@ -205,7 +222,9 @@ function declarationSource(tree, pkg, target, layout) {
     return null;
   }
   const base = rootDir === '' ? inside : `${rootDir}/${inside}`;
-  for (const extension of ['.ts', '.tsx', '.mts', '.cts']) {
+  const format = declaration?.[2] ?? javascript?.[2];
+  const extensions = format === 'cts' || format === 'cjs' ? ['.cts'] : format === 'mts' || format === 'mjs' ? ['.mts'] : ['.ts', '.tsx'];
+  for (const extension of extensions) {
     const path = `${pkg.dir}/${base}${extension}`;
     if (tree.bytes(path) !== null) {
       return path;
@@ -309,7 +328,11 @@ class Resolver {
     }
     const subpath = specifier === pkg.name ? '.' : `.${specifier.slice(pkg.name.length)}`;
     const entry = entryPoints(pkg.manifest).get(subpath);
-    const source = entry === undefined ? null : declarationSource(this.tree, pkg, entry.types ?? entry.runtime, this.layout(pkg));
+    if (entry && new Set(entry.variants.map((variant) => variant.target)).size > 1) {
+      this.problems.push(`${specifier} has distinct conditional declarations; its workspace import cannot be resolved unambiguously to one source`);
+      return null;
+    }
+    const source = entry === undefined ? null : declarationSource(this.tree, pkg, entry.variants[0]?.target ?? entry.types ?? entry.runtime, this.layout(pkg));
     if (source === null) {
       this.problems.push(`${specifier} is a workspace package of this tree, but ${pkg.dir}/package.json exports no TypeScript source for ${subpath}`);
       return null;
@@ -488,6 +511,8 @@ class Reader {
     this.checker = checker;
     this.treeRoot = treeRoot;
     this.installRoot = installRoot;
+    this.publicSymbols = new Set();
+    this.references = new Map();
     const flags = ts.NodeBuilderFlags;
     this.nodeFlags = flags.NoTruncation | flags.UseAliasDefinedOutsideCurrentScope | flags.WriteTypeArgumentsOfSignature | flags.IgnoreErrors;
     this.printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
@@ -511,6 +536,12 @@ class Reader {
     }
     const sortUnions = (context) => {
       const visit = (child) => {
+        if (ts.isTypeReferenceNode(child)) {
+          // The compiler attaches the resolved symbol to identifiers it synthesizes for
+          // typeToTypeNode, including identifiers nested inside generic arguments.
+          const identifier = ts.isQualifiedName(child.typeName) ? child.typeName.right : child.typeName;
+          this.recordReference(identifier.symbol);
+        }
         const visited = ts.visitEachChild(child, visit, context);
         if (ts.isUnionTypeNode(visited)) {
           const members = visited.types.map((member) => ({ member, text: this.print(member) })).sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
@@ -524,6 +555,19 @@ class Reader {
     const text = this.print(result.transformed[0]);
     result.dispose();
     return this.text(text);
+  }
+
+  recordReference(symbol) {
+    if (!symbol) return;
+    const { ts, checker } = this;
+    const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+    if (this.publicSymbols.has(target) || this.references.has(target)) return;
+    if (!(target.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Enum))) return;
+    const declaration = target.declarations?.[0];
+    if (declaration === undefined) return;
+    const file = relative(this.treeRoot, declaration.getSourceFile().fileName).split(sep).join('/');
+    if (file.startsWith('../') || file.split('/').includes('node_modules')) return;
+    this.references.set(target, `${file}:${checker.getFullyQualifiedName(target).replace(/^".*"\./u, '')}`);
   }
 
   text(value) {
@@ -597,9 +641,14 @@ class Reader {
       const protectedMember = (modifiers & ts.ModifierFlags.Protected) !== 0;
       const abstract = (modifiers & ts.ModifierFlags.Abstract) !== 0;
       const memberType = checker.getTypeOfSymbol(property);
-      const body = method ? this.signatures(memberType, ts.SignatureKind.Call).join('; ') : this.type(memberType);
-      const text = `${protectedMember ? 'protected ' : ''}${abstract ? 'abstract ' : ''}${readonly ? 'readonly ' : ''}${method ? 'method ' : ''}${name}${optional ? '?' : ''}: ${body}`;
-      members.set(name, { optional, readonly, method, abstract, owner, text });
+      const calls = method ? this.signatures(memberType, ts.SignatureKind.Call) : [];
+      const setter = property.declarations?.find((node) => ts.isSetAccessorDeclaration(node));
+      const writeParameter = setter?.parameters.at(-1);
+      const writeType = writeParameter === undefined ? '' : `; set: ${this.type(checker.getTypeAtLocation(writeParameter))}`;
+      const body = method ? calls.join('; ') : this.type(memberType) + writeType;
+      const header = `${protectedMember ? 'protected ' : ''}${abstract ? 'abstract ' : ''}${readonly ? 'readonly ' : ''}${method ? 'method ' : ''}${name}${optional ? '?' : ''}`;
+      const text = `${header}: ${body}`;
+      members.set(name, { optional, readonly, method, abstract, owner, text, header, calls });
     }
     for (const info of checker.getIndexInfosOfType(type)) {
       const key = `[${this.type(info.keyType)}]`;
@@ -739,8 +788,20 @@ function readEntry(ts, program, reader, entryFile, probeFile, names, entryLabel,
     }
   }
   const exports = new Map();
-  for (const { name, target } of moduleExports(ts, checker, moduleSymbol)) {
+  const namesAndTargets = [...moduleExports(ts, checker, moduleSymbol)];
+  reader.publicSymbols = new Set(namesAndTargets.map(({ target }) => target));
+  for (const { name, target } of namesAndTargets) {
+    reader.references.clear();
     exports.set(name, reader.describe(target, typeOnly.has(name)));
+    // Map iteration also visits references discovered by describe(), once per symbol.
+    for (const [referenced, identity] of reader.references) {
+      const key = `${name} -> ${identity}`;
+      if (exports.has(key)) {
+        problems.push(`${entryLabel} contains two reachable types with identity ${key}`);
+        continue;
+      }
+      exports.set(key, reader.describe(referenced, true));
+    }
   }
   return exports;
 }
@@ -791,29 +852,33 @@ function packageApi(ts, tree, pkg, packages, installRoot) {
   const entries = new Map();
   const jobs = new Map();
   for (const [subpath, targets] of entryPoints(pkg.manifest)) {
-    const source = declarationSource(tree, pkg, targets.types ?? targets.runtime, layout);
-    if (source === null) {
-      if (targets.types !== null) {
+    const variants = targets.variants.length > 0 ? targets.variants : [{ conditions: [], target: targets.types ?? targets.runtime, explicit: targets.types !== null }];
+    for (const { conditions, target, explicit } of variants) {
+      const label = conditions.length === 0 ? subpath : `${subpath} [${conditions.join(', ')}]`;
+      const source = declarationSource(tree, pkg, target, layout);
+      if (source === null) {
+        if (explicit) {
+          throw snapshotError(
+            `${tree.description}: ${pkg.dir}/package.json exports ${label} with types ${target}, which maps to no TypeScript source under the package's rootDir`,
+            [`${pkg.dir}/package.json`],
+          );
+        }
+        entries.set(subpath, { typescript: false, target: targets.runtime ?? 'null', branches: targets.branches });
+        continue;
+      }
+      const absolute = tree.absolute(source);
+      const config = configs.find((candidate) => candidate.fileNames.has(absolute.split(sep).join('/')));
+      if (config === undefined) {
         throw snapshotError(
-          `${tree.description}: ${pkg.dir}/package.json exports ${subpath} with types ${targets.types}, which maps to no TypeScript source under the package's rootDir`,
-          [`${pkg.dir}/package.json`],
+          `${tree.description}: ${source}, the source of ${pkg.name} ${label}, is in none of the tsconfig files the package builds with (${configs.map((candidate) => candidate.path).join(', ') || 'none'})`,
+          [pkg.dir],
         );
       }
-      entries.set(subpath, { typescript: false, target: targets.runtime ?? 'null', branches: targets.branches });
-      continue;
+      entries.set(subpath, { typescript: true, target: 'typescript', branches: targets.branches });
+      const list = jobs.get(config.path) ?? { config, entries: [] };
+      list.entries.push({ subpath: label, source, absolute });
+      jobs.set(config.path, list);
     }
-    const absolute = tree.absolute(source);
-    const config = configs.find((candidate) => candidate.fileNames.has(absolute.split(sep).join('/')));
-    if (config === undefined) {
-      throw snapshotError(
-        `${tree.description}: ${source}, the source of ${pkg.name} ${subpath}, is in none of the tsconfig files the package builds with (${configs.map((candidate) => candidate.path).join(', ') || 'none'})`,
-        [source],
-      );
-    }
-    entries.set(subpath, { typescript: true, target: 'typescript', branches: targets.branches });
-    const list = jobs.get(config.path) ?? { config, entries: [] };
-    list.entries.push({ subpath, source, absolute });
-    jobs.set(config.path, list);
   }
   const exports = new Map();
   for (const { config, entries: jobEntries } of [...jobs.values()].sort((a, b) => (a.config.path < b.config.path ? -1 : 1))) {

@@ -437,6 +437,8 @@ function diffMembers(prefix, before, after, out) {
       out.push(tsDifference(item, 'removed', 'breaking', 'a public member was removed or renamed', b.text, null));
     } else if (b === undefined) {
       out.push(addedMember(item, a));
+    } else if (b.method && a.method && b.header === a.header) {
+      diffSignatures(item, b.calls, a.calls, out, 'method signature');
     } else if (b.text !== a.text) {
       out.push(tsDifference(item, 'changed', 'breaking', 'the type, optionality or modifiers of a public member changed', b.text, a.text));
     }

@@ -145,7 +145,10 @@ target) is a file under the package's `outDir` maps back to the source under its
 from the package's own `tsconfig.json`: `./dist/node.d.ts` is `src/node.ts`. Any other entry point,
 such as `./shaders/*` or a JSON file, is recorded by its target string. An entry point that names
 a declaration file with no source fails the snapshot. The gate compares the runtime availability
-of each subpath separately, including conditional exports and their default fallbacks.
+of each subpath separately, including conditional exports and their default fallbacks. If conditions
+name distinct declaration files, their public exports are compared under the condition names.
+A workspace import of such an entry currently fails the snapshot because the workspace resolver
+cannot choose its declarations unambiguously.
 
 Each source is compiled with the first tsconfig that includes it: `tsconfig.json`, then the files
 the package's `build` script passes to `tsc -p`, in order. That is how
@@ -183,14 +186,18 @@ For each export of an entry point, the gate compares:
 - whether it is type-only, which means a value that the entry point lets consumers use only as a
   type. This covers `export type { X }` and `export type * from`. The gate decides it by asking the
   compiler whether the value can be used, through a probe file beside the entry source;
-- the call signatures of a function, in order, and the construct signatures of a class;
+- the ordered overloads of functions, methods and constructors;
 - the type parameters of an interface, class or type alias;
 - the members of an interface, a class (instance and static, inherited ones included) or an
   object type alias: name, optional, `readonly`, `protected`, method or property, and type.
-  Private members are skipped;
+  Private members are skipped. A setter's accepted type is compared separately from the read type;
 - the type of a constant or variable, and the text of any other type alias;
 - the members of an enum and their values;
-- namespace exports recursively, including their type-only names.
+- namespace exports recursively, including their type-only names;
+- the shape of local named types referenced by an exported declaration, including generic arguments.
+  Each reachable declaration is visited once per export, so recursive references terminate.
+  The record uses the source path and name to distinguish declarations. Moving a reachable
+  declaration to another source file can therefore require a change record.
 
 Types are printed by the compiler, with inferred types written out, so a return type that changes
 without its declaration text changing is seen. Parameter names are left out of signatures, because
