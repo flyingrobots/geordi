@@ -1,9 +1,11 @@
 // Scan every Rust source, including nested modules, for forbidden primitive spellings.
 import { readdir, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../crates/geordi-raster/src/", import.meta.url));
+const defaultRoot = fileURLToPath(new URL("../crates/geordi-raster/src/", import.meta.url));
+
+const root = process.argv[2] === undefined ? defaultRoot : resolve(process.argv[2]);
 
 async function check(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {

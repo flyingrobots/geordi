@@ -12,6 +12,7 @@ const workflow = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
 
 test('CI applies raster Clippy restrictions to inferred float operations', () => {
   assert.match(workflow, /^\s+cargo clippy -p geordi-raster --all-targets -- -D warnings$/m);
+  assert.match(workflow, /^\s+cargo clippy -p geordi-raster --target wasm32-unknown-unknown -- -D warnings$/m);
 });
 
 test('implicit floating-point addition fails the raster Clippy policy', (t) => {
@@ -20,10 +21,36 @@ test('implicit floating-point addition fails the raster Clippy policy', (t) => {
   const source = join(dir, 'src');
   mkdirSync(source);
   const lib = readFileSync(join(root, 'crates/geordi-raster/src/lib.rs'), 'utf8');
-  writeFileSync(join(source, 'lib.rs'), lib + '\n/// Test probe.\npub fn offset(raw: i32) -> i32 { (0.5 + if raw > 0 { 1.5 } else { 2.5 }) as i32 }\n');
+  const probe = 'pub fn offset(raw: i32) -> i32 { (0.5 + if raw > 0 { 1.5 } else { 2.5 }) as i32 }';
   cpSync(join(root, 'rust-toolchain.toml'), join(dir, 'rust-toolchain.toml'));
   writeFileSync(join(dir, 'Cargo.toml'), '[package]\nname="raster-lint-probe"\nversion="0.0.0"\nedition="2024"\n[dependencies]\nbunny-num="=0.6.0"\n');
-  const result = spawnSync('cargo', ['clippy', '--offline', '--color=never'], { cwd: dir, encoding: 'utf8' });
-  assert.equal(result.status, 101, result.stderr);
-  assert.match(result.stderr, /error: floating-point arithmetic detected/);
+  for (const target of ['host', 'wasm32-unknown-unknown']) {
+    const wasm = target === 'wasm32-unknown-unknown';
+    const cfg = wasm ? '#[cfg(target_arch = "wasm32")]' : '#[cfg(not(target_arch = "wasm32"))]';
+    writeFileSync(join(source, 'lib.rs'), [lib, cfg, '/// Test probe.', probe].join('\n'));
+    const flags = wasm ? ['--target', target] : [];
+    const result = spawnSync('cargo', ['clippy', '--offline', '--color=never', ...flags], {
+      cwd: dir, encoding: 'utf8',
+    });
+    assert.equal(result.status, 101, result.stderr);
+    assert.match(result.stderr, /error: floating-point arithmetic detected/);
+  }
+});
+
+test('source scanner rejects a nested float declaration and identifies its location', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'geordi-raster-source-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'nested'));
+  writeFileSync(join(dir, 'lib.rs'), 'pub type Coordinate = i32;\n');
+  const scan = () => spawnSync(process.execPath, [join(root, 'scripts/check-no-float.mjs'), dir], {
+    encoding: 'utf8',
+  });
+  const clean = scan();
+  assert.equal(clean.status, 0, clean.stderr);
+  for (const spelling of ['f32', 'f64']) {
+    writeFileSync(join(dir, 'nested', 'scalar.rs'), `// coordinates\npub type Scalar = ${spelling};\n`);
+    const rejected = scan();
+    assert.equal(rejected.status, 1, rejected.stderr);
+    assert.match(rejected.stderr, /nested[/\\]scalar\.rs:2:/);
+  }
 });
