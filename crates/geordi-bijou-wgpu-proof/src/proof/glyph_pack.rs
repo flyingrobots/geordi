@@ -59,6 +59,15 @@ pub struct GlyphSlot {
 
 /// A validated glyph pack.
 ///
+/// The byte accessor returns a shared slice, even from a mutable owner.
+///
+/// ```compile_fail,E0594
+/// use geordi_bijou_wgpu_proof::GlyphPack;
+/// fn overwrite(value: &mut GlyphPack) {
+///     value.rgba()[0] = 0;
+/// }
+/// ```
+///
 /// Validated bytes cannot be overwritten through a public field.
 ///
 /// ```compile_fail,E0616
@@ -70,24 +79,72 @@ pub struct GlyphSlot {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GlyphPack {
     /// Cell width in physical pixels.
-    pub cell_px_w: u32,
+    pub(super) cell_px_w: u32,
     /// Cell height in physical pixels.
-    pub cell_px_h: u32,
+    pub(super) cell_px_h: u32,
     /// Slots per atlas row.
-    pub atlas_cols: u32,
+    pub(super) atlas_cols: u32,
     /// Atlas rows.
-    pub atlas_rows: u32,
+    pub(super) atlas_rows: u32,
     /// Tight top-left row-major RGBA8 atlas texels.
-    pub rgba: Vec<u8>,
+    pub(super) rgba: Vec<u8>,
     /// Slots, in file order.
-    pub slots: Vec<GlyphSlot>,
+    pub(super) slots: Vec<GlyphSlot>,
     /// Receipt `fontIdentity` of frames rendered with this pack.
-    pub font_identity: String,
+    pub(super) font_identity: String,
     /// SHA-256 of [`GlyphPack::rgba`].
-    pub atlas_rgba_sha256: String,
+    pub(super) atlas_rgba_sha256: String,
 }
 
 impl GlyphPack {
+    /// Cell width in physical pixels.
+    #[must_use]
+    pub const fn cell_px_w(&self) -> u32 {
+        self.cell_px_w
+    }
+
+    /// Cell height in physical pixels.
+    #[must_use]
+    pub const fn cell_px_h(&self) -> u32 {
+        self.cell_px_h
+    }
+
+    /// Slots per atlas row.
+    #[must_use]
+    pub const fn atlas_cols(&self) -> u32 {
+        self.atlas_cols
+    }
+
+    /// Atlas rows.
+    #[must_use]
+    pub const fn atlas_rows(&self) -> u32 {
+        self.atlas_rows
+    }
+
+    /// Tight top-left row-major RGBA8 atlas texels.
+    #[must_use]
+    pub fn rgba(&self) -> &[u8] {
+        &self.rgba
+    }
+
+    /// Slots, in file order.
+    #[must_use]
+    pub fn slots(&self) -> &[GlyphSlot] {
+        &self.slots
+    }
+
+    /// Receipt `fontIdentity` of frames rendered with this pack.
+    #[must_use]
+    pub fn font_identity(&self) -> &str {
+        &self.font_identity
+    }
+
+    /// SHA-256 of [`GlyphPack::rgba`].
+    #[must_use]
+    pub fn atlas_rgba_sha256(&self) -> &str {
+        &self.atlas_rgba_sha256
+    }
+
     /// Parses and validates the bytes of the pinned glyph pack file.
     ///
     /// # Errors
