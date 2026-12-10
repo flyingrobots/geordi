@@ -40,6 +40,17 @@ The design background lives in
 [`docs/design/2026-05-render-everywhere-demo.md`](./design/2026-05-render-everywhere-demo.md).
 The full source-to-runtime walkthrough lives in [`docs/end-to-end.md`](./end-to-end.md).
 
+## Native composite fixture
+
+Open the mixed rectangle and stroke-text example with the native window harness:
+
+```sh
+cargo run -p native-render-everywhere -- --composite fixtures/render-everywhere/composite-stroke
+```
+
+For headless validation, use `--smoke` with the same directory. The harness verifies the scene
+hash and receipt before rendering. The fixture probes a white glyph stroke and the dark interior.
+
 ## Current Claim
 
 The current demo proves that the same checked-in `geordi-ir/1` artifact can be loaded by both a

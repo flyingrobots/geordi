@@ -1,0 +1,42 @@
+{
+  "irVersion": "geordi-ir/1",
+  "nodes": [
+    {
+      "id": "background",
+      "kind": "Rect",
+      "props": {
+        "fill": "#101820",
+        "height": 16,
+        "width": 16,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "label",
+      "kind": "Text",
+      "textProps": {
+        "content": "A",
+        "fill": "#ffffff",
+        "fontId": "geordi-stroke",
+        "fontSize": 14,
+        "x": 2,
+        "y": 10
+      }
+    }
+  ],
+  "numericProfile": "geordi-finite-binary64/1",
+  "requires": [
+    "geordi/core/1",
+    "layout.resolved",
+    "shape.rect",
+    "paint.solid",
+    "text.stroke/1"
+  ],
+  "scene": {
+    "height": 16,
+    "id": "render-everywhere:composite-stroke",
+    "units": "px",
+    "width": 16
+  }
+}

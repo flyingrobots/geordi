@@ -1,0 +1,16 @@
+{
+  "artifactHash": "sha256:10b3613b8978f05d33181adee2fe255705a6a74dc9af615ee634cbf1d222281e",
+  "artifactHashAlg": "sha256",
+  "artifactPath": "scene.geordi.json",
+  "fixtureId": "render-everywhere:composite-stroke",
+  "fixtureVersion": "geordi-render-fixture/1",
+  "irVersion": "geordi-ir/1",
+  "numericProfile": "geordi-finite-binary64/1",
+  "requires": [
+    "geordi/core/1",
+    "layout.resolved",
+    "shape.rect",
+    "paint.solid",
+    "text.stroke/1"
+  ]
+}
