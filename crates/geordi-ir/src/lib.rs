@@ -156,6 +156,7 @@ const GEORDI_KNOWN_FEATURES: &[&str] = &[
     "shape.cornerRadius",
     "text.fill",
     "text.raw-runtime-shaping",
+    "text.stroke/1",
     "text.fontPack",
     "text.shapingProfile",
     "text.lineBreakProfile",
@@ -513,13 +514,13 @@ pub struct GeordiScene {
     pub background: Option<String>,
 }
 
-/// Rectangle-only render node accepted by the Rust MVP.
+/// Rectangle-only or composite render node accepted by Geordi.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GeordiNode {
     /// Stable node identifier.
     pub id: String,
-    /// Node kind. Slice 11 validation narrows this to `Rect`.
+    /// Node kind (`Rect`, `Text`, or `Mesh3D`).
     pub kind: String,
     /// Optional parent node identifier.
     pub parent_id: Option<String>,
@@ -529,11 +530,18 @@ pub struct GeordiNode {
     pub visible: Option<bool>,
     /// Optional authoring lock flag.
     pub locked: Option<bool>,
-    /// Rectangle properties for the native MVP subset.
-    pub props: GeordiRectProps,
+    /// Rectangle properties (present when kind == "Rect").
+    #[serde(default)]
+    pub props: Option<GeordiRectProps>,
+    /// Text properties (present when kind == "Text").
+    #[serde(default)]
+    pub text_props: Option<GeordiTextProps>,
+    /// Mesh properties for a `Mesh3D` node.
+    #[serde(default)]
+    pub mesh_props: Option<GeordiMeshProps>,
 }
 
-/// Solid rectangle properties for the Rust render-everywhere MVP.
+/// Solid rectangle properties.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GeordiRectProps {
@@ -547,6 +555,42 @@ pub struct GeordiRectProps {
     pub height: f64,
     /// Solid fill color in `#rrggbb` form.
     pub fill: String,
+}
+
+/// Text properties for composite scenes.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GeordiTextProps {
+    /// Left baseline x in scene units.
+    pub x: f64,
+    /// Baseline y in scene units.
+    pub y: f64,
+    /// Font identifier from font pack.
+    pub font_id: String,
+    /// Font size in pixels.
+    pub font_size: f64,
+    /// Text content string.
+    pub content: String,
+    /// Fill color in `#rrggbb` form.
+    pub fill: String,
+}
+
+/// 3D Mesh properties for composite scenes.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GeordiMeshProps {
+    /// Viewport x in scene units.
+    pub x: f64,
+    /// Viewport y in scene units.
+    pub y: f64,
+    /// Viewport width in scene units.
+    pub width: f64,
+    /// Viewport height in scene units.
+    pub height: f64,
+    /// Asset ID from mesh assets.
+    pub asset_id: String,
+    /// Wireframe color in `#rrggbb` form.
+    pub wireframe_color: Option<String>,
 }
 
 /// Custom error returned when parsing a Geordi IR JSON string fails.
@@ -3136,12 +3180,60 @@ fn validate_node(node: &GeordiNode, path: &str, issues: &mut Vec<GeordiIrValidat
         push_issue(issues, &format!("{path}.id"), "Node id must not be empty");
     }
 
-    if node.kind != "Rect" {
-        push_issue(
-            issues,
-            &format!("{path}.kind"),
-            "Node kind is not supported by the Rust MVP",
-        );
+    for (kind, field, present) in [
+        ("Rect", "props", node.props.is_some()),
+        ("Text", "textProps", node.text_props.is_some()),
+        ("Mesh3D", "meshProps", node.mesh_props.is_some()),
+    ] {
+        if present && node.kind != kind {
+            push_issue(
+                issues,
+                &format!("{path}.{field}"),
+                "Payload does not match node kind",
+            );
+        }
+    }
+
+    match node.kind.as_str() {
+        "Rect" => {
+            if let Some(props) = &node.props {
+                validate_rect_props(props, &format!("{path}.props"), issues);
+            } else {
+                push_issue(issues, &format!("{path}.props"), "Rect node missing props");
+            }
+        }
+        "Text" => {
+            if let Some(props) = &node.text_props {
+                validate_text_props(props, &format!("{path}.textProps"), issues);
+            } else {
+                push_issue(
+                    issues,
+                    &format!("{path}.textProps"),
+                    "Text node missing textProps",
+                );
+            }
+        }
+        "Mesh3D" => {
+            if let Some(props) = &node.mesh_props {
+                validate_mesh_props(props, &format!("{path}.meshProps"), issues);
+            } else {
+                push_issue(
+                    issues,
+                    &format!("{path}.meshProps"),
+                    "Mesh3D node missing meshProps",
+                );
+            }
+        }
+        _ => {
+            push_issue(
+                issues,
+                &format!("{path}.kind"),
+                "Node kind is not supported by Geordi",
+            );
+            if let Some(props) = &node.props {
+                validate_rect_props(props, &format!("{path}.props"), issues);
+            }
+        }
     }
 
     if node.parent_id.as_deref().is_some_and(str::is_empty) {
@@ -3159,8 +3251,58 @@ fn validate_node(node: &GeordiNode, path: &str, issues: &mut Vec<GeordiIrValidat
             "Node z index must be finite when present",
         );
     }
+}
 
-    validate_rect_props(&node.props, &format!("{path}.props"), issues);
+fn validate_text_props(
+    props: &GeordiTextProps,
+    path: &str,
+    issues: &mut Vec<GeordiIrValidationIssue>,
+) {
+    validate_finite(props.x, &format!("{path}.x"), "Text x", issues);
+    validate_finite(props.y, &format!("{path}.y"), "Text y", issues);
+    validate_positive_finite(
+        props.font_size,
+        &format!("{path}.fontSize"),
+        "Text fontSize",
+        issues,
+    );
+    if props.font_id.is_empty() {
+        push_issue(
+            issues,
+            &format!("{path}.fontId"),
+            "Text fontId must not be empty",
+        );
+    }
+    if !is_hex_color(&props.fill) {
+        push_issue(
+            issues,
+            &format!("{path}.fill"),
+            "Text fill must be lowercase #rrggbb",
+        );
+    }
+}
+
+fn validate_mesh_props(
+    props: &GeordiMeshProps,
+    path: &str,
+    issues: &mut Vec<GeordiIrValidationIssue>,
+) {
+    validate_finite(props.x, &format!("{path}.x"), "Mesh x", issues);
+    validate_finite(props.y, &format!("{path}.y"), "Mesh y", issues);
+    validate_positive_finite(props.width, &format!("{path}.width"), "Mesh width", issues);
+    validate_positive_finite(
+        props.height,
+        &format!("{path}.height"),
+        "Mesh height",
+        issues,
+    );
+    if props.asset_id.is_empty() {
+        push_issue(
+            issues,
+            &format!("{path}.assetId"),
+            "Mesh assetId must not be empty",
+        );
+    }
 }
 
 fn validate_rect_props(
@@ -3397,7 +3539,10 @@ mod tests {
         assert_exact_float(ir.scene.height, 360.0);
         assert_eq!(ir.nodes.len(), 8);
         assert_eq!(ir.nodes[0].id, "background");
-        assert_eq!(ir.nodes[0].props.fill, "#101820");
+        assert_eq!(
+            ir.nodes[0].props.as_ref().map(|p| p.fill.as_str()),
+            Some("#101820")
+        );
 
         Ok(())
     }
@@ -4583,9 +4728,32 @@ mod tests {
 
         let ir = parse_geordi_ir(source)?;
 
-        assert_exact_float(ir.nodes[0].props.width, 1.0);
-        assert_exact_float(ir.nodes[0].props.height, 1.0);
+        let rect = ir.nodes[0]
+            .props
+            .as_ref()
+            .ok_or(GeordiIrTestError::ExpectedFailure)?;
+        assert_exact_float(rect.width, 1.0);
+        assert_exact_float(rect.height, 1.0);
 
+        let mut invalid_scene = ir.clone();
+        invalid_scene.scene.width = -10.0;
+        assert!(validate_geordi_ir(&invalid_scene).is_err());
+
+        let mut invalid_rect = ir.clone();
+        if let Some(props) = &mut invalid_rect.nodes[0].props {
+            props.width = -1.0;
+        }
+        assert!(validate_geordi_ir(&invalid_rect).is_err());
+
+        let mut invalid_kind = ir.clone();
+        invalid_kind.nodes[0].kind = "Circle".to_owned();
+        assert!(validate_geordi_ir(&invalid_kind).is_err());
+
+        let mut invalid_fill = ir;
+        if let Some(props) = &mut invalid_fill.nodes[0].props {
+            props.fill = "#FFFFFF".to_owned();
+        }
+        assert!(validate_geordi_ir(&invalid_fill).is_err());
         Ok(())
     }
 
@@ -4600,10 +4768,10 @@ mod tests {
     fn rejects_invalid_version_profile_and_requirements() -> Result<(), GeordiIrTestError> {
         let mut ir = load_geordi_ir(fixture_path("hello-panel/scene.geordi.json"))?;
         ir.ir_version = "geordi-ir/2".to_owned();
-        ir.numeric_profile = "geordi-float-anything/1".to_owned();
+        ir.numeric_profile = "geordi-fast-float/1".to_owned();
         ir.requires = vec![
-            "layout.resolved".to_owned(),
-            "layout.resolved".to_owned(),
+            "geordi/core/2".to_owned(),
+            "layout.unsupported".to_owned(),
             "effect.blur/1".to_owned(),
         ];
 
@@ -4644,8 +4812,10 @@ mod tests {
         let mut ir = load_geordi_ir(fixture_path("hello-panel/scene.geordi.json"))?;
         // ban-nondeterminism: allow-begin(float-sentinel) test input that proves validation rejects non-finite numbers
         ir.scene.width = f64::NAN;
-        ir.nodes[0].props.width = -1.0;
-        ir.nodes[0].props.x = f64::INFINITY;
+        if let Some(props) = &mut ir.nodes[0].props {
+            props.width = -1.0;
+            props.x = f64::INFINITY;
+        }
         // ban-nondeterminism: allow-end(float-sentinel)
 
         let paths = validation_paths(validate_geordi_ir(&ir));
@@ -4660,12 +4830,26 @@ mod tests {
     fn rejects_unsupported_node_kinds_and_bad_rect_fill() -> Result<(), GeordiIrTestError> {
         let mut ir = load_geordi_ir(fixture_path("hello-panel/scene.geordi.json"))?;
         ir.nodes[0].kind = "Circle".to_owned();
-        ir.nodes[0].props.fill = "#FFFFFF".to_owned();
+        if let Some(props) = &mut ir.nodes[0].props {
+            props.fill = "#FFFFFF".to_owned();
+        }
 
         let paths = validation_paths(validate_geordi_ir(&ir));
 
         assert_paths_include(&paths, "$.nodes[0].kind");
         assert_paths_include(&paths, "$.nodes[0].props.fill");
+        Ok(())
+    }
+
+    #[test]
+    fn composite_payloads_match_their_node_kinds() -> Result<(), GeordiIrTestError> {
+        let mut ir = load_geordi_ir(fixture_path("composite/scene.geordi.json"))?;
+        validate_geordi_ir(&ir)?;
+        ir.nodes[1].props = ir.nodes[0].props.clone();
+        ir.nodes[2].mesh_props = None;
+        let paths = validation_paths(validate_geordi_ir(&ir));
+        assert_paths_include(&paths, "$.nodes[1].props");
+        assert_paths_include(&paths, "$.nodes[2].meshProps");
         Ok(())
     }
 

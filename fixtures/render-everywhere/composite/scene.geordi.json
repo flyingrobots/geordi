@@ -1,0 +1,52 @@
+{
+  "irVersion": "geordi-ir/1",
+  "nodes": [
+    {
+      "id": "background",
+      "kind": "Rect",
+      "props": {
+        "fill": "#101820",
+        "height": 360,
+        "width": 640,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "label",
+      "kind": "Text",
+      "textProps": {
+        "x": 2,
+        "y": 10,
+        "fontId": "geordi-stroke",
+        "fontSize": 14,
+        "content": "A",
+        "fill": "#ffffff"
+      }
+    },
+    {
+      "id": "mesh",
+      "kind": "Mesh3D",
+      "meshProps": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 12,
+        "assetId": "bunny"
+      }
+    }
+  ],
+  "numericProfile": "geordi-finite-binary64/1",
+  "requires": [
+    "geordi/core/1",
+    "layout.resolved",
+    "shape.rect",
+    "paint.solid"
+  ],
+  "scene": {
+    "height": 360,
+    "id": "render-everywhere:hello-panel",
+    "units": "px",
+    "width": 640
+  }
+}

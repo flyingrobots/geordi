@@ -50,8 +50,33 @@ const DEMO_MENU_HEIGHT: usize = 56;
 const DEMO_CONTENT_HEIGHT: usize = 512;
 const DEMO_WINDOW_WIDTH: usize = 768;
 const DEMO_WINDOW_HEIGHT: usize = DEMO_MENU_HEIGHT + DEMO_CONTENT_HEIGHT;
-fn main() -> Result<(), NativeAppError> {
-    run_from_env(env::args_os())
+fn main() -> Result<std::process::ExitCode, NativeAppError> {
+    match run_from_env(env::args_os()) {
+        Ok(()) => Ok(std::process::ExitCode::SUCCESS),
+        Err(NativeAppError::RuntimeProfile(err)) => {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "code": "GEORDI_RENDER_UNSUPPORTED_PROFILE",
+                    "requirement": err.requirement(),
+                    "supported": err.supported(),
+                })
+            );
+            Ok(std::process::ExitCode::FAILURE)
+        }
+        Err(NativeAppError::Render(err)) => {
+            if let Some((code, kind, id)) = err.unsupported_node() {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"code": code, "kind": kind, "nodeId": id})
+                );
+                Ok(std::process::ExitCode::FAILURE)
+            } else {
+                Err(NativeAppError::Render(err))
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAppError> {
@@ -2778,6 +2803,7 @@ fn open_fixture_window(loaded: &LoadedFixture) -> Result<(), NativeWindowError> 
         WindowOptions::default(),
     )
     .map_err(NativeWindowError::window)?;
+    window.set_target_fps(60);
 
     while window.is_open() && !window.is_key_down(Key::Escape) {
         window
@@ -2785,7 +2811,7 @@ fn open_fixture_window(loaded: &LoadedFixture) -> Result<(), NativeWindowError> 
             .map_err(NativeWindowError::window)?;
     }
 
-    Ok(())
+    std::process::exit(0);
 }
 
 fn open_demo_window() -> Result<(), NativeAppError> {
@@ -2828,7 +2854,7 @@ fn open_demo_window() -> Result<(), NativeAppError> {
             .map_err(NativeWindowError::window)?;
     }
 
-    Ok(())
+    std::process::exit(0);
 }
 
 fn minifb_buffer(image: &RenderedImage) -> Result<Vec<u32>, NativeWindowError> {
