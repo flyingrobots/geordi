@@ -1,12 +1,8 @@
-# Render Law: One Integer Rasterizer, With The Frame Hash As The Claim
+# Bunny Render Law: Canonical Output Across Implementations
 
-> **DRAFT: AWAITING DECISION.** This record is an analyst's draft for the decider, James Ross
-> (`flyingrobots`). Nothing in it is decided. The [Decision](#decision) section is empty on purpose
-> and must be filled in by the decider before the pull request that adds this file is merged. Until
-> then no other document, issue or code may cite this record as the render law.
+**Decision D1**: James Ross accepted option C with the enhancements in the [Decision](#decision) section on 2026-12-10.
 
-**Status**: Draft, awaiting decision
-**Date**: 2026-11-22
+**Analysis date**: 2026-11-22
 **Issue**: [flyingrobots/geordi#78](https://github.com/flyingrobots/geordi/issues/78)
 **Milestone**: [flyingrobots/geordi#77](https://github.com/flyingrobots/geordi/issues/77)
 **Baseline**: `main` at `99391a6` (merge of [#210](https://github.com/flyingrobots/geordi/pull/210))
@@ -17,8 +13,7 @@
 This record lets the decider choose Geordi's render law by reading one document. For every option
 it states what the option claims, what it costs to build, what the evidence on `main` does and does
 not show about it, which issues it unblocks or forecloses, what it costs to reverse, and the
-strongest argument against it. It ends with an analyst's recommendation and an empty Decision
-section.
+strongest argument against it. It ends with an analyst's recommendation and the maintainer’s decision.
 
 Statements are marked by kind:
 
@@ -29,9 +24,7 @@ Statements are marked by kind:
 The issue says the decider "confirmed option A on 2026-11-08" in conversation. That confirmation
 predates most of the evidence below: the `bijou-surface-gpu/1` ABI (selected 2026-11-21), its
 presenters, and the Taffy and rustybuzz findings (2026-11-22). Part of that evidence conflicts with
-the literal text of option A (see [The GPU rule conflict](#the-gpu-rule-conflict)). This draft
-therefore asks the decider to confirm option A as written, confirm it with amendments, or choose
-another option, and to record that in [Decision](#decision).
+the literal text of option A (see [The GPU rule conflict](#the-gpu-rule-conflict)). The later [decision](#decision) supersedes that preliminary choice.
 
 ## The choice
 
@@ -498,18 +491,31 @@ The decision turns on three points:
 
 ## Decision
 
-> **To be completed by the decider, James Ross. Left empty by the analyst.**
+James Ross (`flyingrobots`) accepted **C, enhanced**, on 2026-12-10. Bunny owns the normative
+semantics of computation. Each implementation that claims a profile must produce identical
+canonical output for the same canonical input. Geordi applies this law when declaring rendering
+profiles. A reference implementation is a conformance instrument.
 
-- **Decider**:
-- **Date**:
-- **Chosen option**:
-- **Amendments, if any**:
-- **Rejected options**:
-- **Answers to the three points above**:
+| Authority | Ruling |
+| --- | --- |
+| MUST | Define normative rendering semantics independently of implementation behavior. |
+| MUST | Specify integer widths, intermediate precision, rounding, overflow, quantization, coverage, and compositing. |
+| MUST | Specify any floating-point semantics and conversion boundaries explicitly. |
+| MUST | Require identical canonical output within a declared profile and explicitly refuse unsupported operations. |
+| SHOULD | Maintain a simple, auditable reference implementation per profile. Publish versioned, language-independent golden vectors and require differential tests against the reference. Include boundary cases and property tests. |
+| COULD | Implement the law on Rust/CPU, SIMD, WASM, GPU compute, or another backend. Label approximate previews as noncanonical. |
+| DON'T | Make incidental implementation behavior normative, treat a finite suite as proof of equivalence, or create platform-specific profiles to excuse discrepancies. |
+
+A′ contributes the reference implementation discipline. A is rejected because it binds correctness
+to Rust and a single rasterizer. B is rejected because sparse pixel probes cannot establish
+conformance. A GPU implementation must meet the same arithmetic and output rules as every other
+implementation of its profile. A canonical claim covers the full profile-defined output.
+The encoding and domain separation for a shared frame hash remain the responsibility of
+[#84](https://github.com/flyingrobots/geordi/issues/84). Existing hash fields retain their own definitions.
 
 ## Nonclaims
 
-- This record decides nothing and changes no code.
+- This decision establishes the law. It makes no new implementation or performance claim.
 - It does not claim that any Rust integer rasterizer exists, that any integer rasterizer is fast
   enough, or that any result above holds on a GPU other than the Apple M5, in a browser other than
   Chrome, or in a WASM engine other than V8.
