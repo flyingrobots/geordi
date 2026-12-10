@@ -59,6 +59,7 @@ describe('Geordi feature profile', () => {
       ...GEORDI_BASELINE_FEATURES,
       ...GEORDI_STRICT_TEXT_FEATURES,
       ...GEORDI_MESH_FEATURES,
+      'text.stroke/1',
     ]);
     for (const feature of GEORDI_STRICT_TEXT_FEATURES) {
       expect(GEORDI_BASELINE_FEATURES).not.toContain(feature);

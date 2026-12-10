@@ -1,0 +1,49 @@
+{
+  "artifactHash": "sha256:10b3613b8978f05d33181adee2fe255705a6a74dc9af615ee634cbf1d222281e",
+  "canvas": {
+    "height": 16,
+    "width": 16
+  },
+  "fixtureVersion": "geordi-render-fixture/1",
+  "id": "render-everywhere:composite-stroke",
+  "pixelProbes": [
+    {
+      "id": "top-stroke",
+      "rgba": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "x": 2,
+      "y": 2
+    },
+    {
+      "id": "counter",
+      "rgba": [
+        16,
+        24,
+        32,
+        255
+      ],
+      "x": 3,
+      "y": 3
+    }
+  ],
+  "receiptPath": "scene.geordi.json.receipt",
+  "runtimeProfile": {
+    "irVersion": "geordi-ir/1",
+    "numericProfile": "geordi-finite-binary64/1",
+    "requires": [
+      "geordi/core/1",
+      "layout.resolved",
+      "shape.rect",
+      "paint.solid",
+      "text.stroke/1"
+    ]
+  },
+  "scenePath": "scene.geordi.json",
+  "source": {
+    "kind": "none"
+  }
+}

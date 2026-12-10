@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Process
+
+- Track all planned work in GitHub Issues with typed card templates (Feature, Bug, Decision,
+  Research, Investigation, Spike, and Task) in `.github/ISSUE_TEMPLATE/`. Remove `BEARING.md` and
+  `BACKLOG.md`; their open items moved to issues #63 to #73. Slice plans and DAG files in
+  `docs/design/` remain as historical records.
+
 ### BREAKING CHANGES
 
 - **Ray-traced scene: a directional light's value is `irradiance`, not `radiance`**

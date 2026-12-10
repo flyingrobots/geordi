@@ -9,7 +9,7 @@ that exists on `main`.
 | Reader job | Document |
 | --- | --- |
 | Understand the product boundary | [`../VISION.md`](../VISION.md) |
-| Find the active milestone and slice | [`../BEARING.md`](../BEARING.md) |
+| Find open work | [GitHub Issues](https://github.com/flyingrobots/geordi/issues) |
 | Check current capabilities and nonclaims | [`STATUS.md`](./STATUS.md) |
 | Understand compiler and package architecture | [`ARCHITECTURE.md`](./ARCHITECTURE.md) |
 | Follow the complete compile-to-render path | [`end-to-end.md`](./end-to-end.md) |
@@ -41,6 +41,7 @@ that exists on `main`.
 
 ## Current design
 
+- [Bunny render law and canonical profile conformance](./design/2026-11-render-law.md) (accepted 2026-12-10)
 - [Fixed-point numeric profile and ray-traced scene profile](./design/2026-11-fixed-point-and-ray-traced-scene-profiles.md)
   (accepted; the first Rust slice, without a renderer, is described in
   [`ray-traced-scene-profile.md`](./ray-traced-scene-profile.md))

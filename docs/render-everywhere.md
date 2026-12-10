@@ -40,6 +40,17 @@ The design background lives in
 [`docs/design/2026-05-render-everywhere-demo.md`](./design/2026-05-render-everywhere-demo.md).
 The full source-to-runtime walkthrough lives in [`docs/end-to-end.md`](./end-to-end.md).
 
+## Native composite fixture
+
+Open the mixed rectangle and stroke-text example with the native window harness:
+
+```sh
+cargo run -p native-render-everywhere -- --composite fixtures/render-everywhere/composite-stroke
+```
+
+For headless validation, use `--smoke` with the same directory. The harness verifies the scene
+hash and receipt before rendering. The fixture probes a white glyph stroke and the dark interior.
+
 ## Current Claim
 
 The current demo proves that the same checked-in `geordi-ir/1` artifact can be loaded by both a
@@ -604,3 +615,13 @@ pnpm test:render-everywhere:strict-text          → metadata equality + coarse 
 pnpm test:render-everywhere:strict-text-generated → text-prep regeneration drift gate
 CI: fixture validation → browser smoke → native smoke → final drift audit
 ```
+
+### Native composite stroke text
+
+A scene declaring `text.stroke/1` can use a composite `Text` node to select the built-in `geordi-stroke` face. The native renderer
+draws five-column, eight-row glyphs from left to right. Coordinates are integer pixels and
+`y` is the baseline below the eight rows. Size 14 draws one pixel per cell. Positive
+integer multiples of 14 enlarge each cell uniformly. The advance is six cells.
+Drawing clips to the viewport. The repertoire is uppercase A–P and R–Z, digits, space,
+colon, hyphen, square brackets, period, and slash. Unsupported text and fonts produce errors.
+The strict positioned-glyph-run profile continues to consume its pinned outline evidence.

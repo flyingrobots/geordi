@@ -50,8 +50,33 @@ const DEMO_MENU_HEIGHT: usize = 56;
 const DEMO_CONTENT_HEIGHT: usize = 512;
 const DEMO_WINDOW_WIDTH: usize = 768;
 const DEMO_WINDOW_HEIGHT: usize = DEMO_MENU_HEIGHT + DEMO_CONTENT_HEIGHT;
-fn main() -> Result<(), NativeAppError> {
-    run_from_env(env::args_os())
+fn main() -> Result<std::process::ExitCode, NativeAppError> {
+    match run_from_env(env::args_os()) {
+        Ok(()) => Ok(std::process::ExitCode::SUCCESS),
+        Err(NativeAppError::RuntimeProfile(err)) => {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "code": "GEORDI_RENDER_UNSUPPORTED_PROFILE",
+                    "requirement": err.requirement(),
+                    "supported": err.supported(),
+                })
+            );
+            Ok(std::process::ExitCode::FAILURE)
+        }
+        Err(NativeAppError::Render(err)) => {
+            if let Some((code, kind, id)) = err.unsupported_node() {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"code": code, "kind": kind, "nodeId": id})
+                );
+                Ok(std::process::ExitCode::FAILURE)
+            } else {
+                Err(NativeAppError::Render(err))
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAppError> {
@@ -166,6 +191,16 @@ impl NativeArgs {
                 mode: NativeMode::StrictTextSmoke,
                 strict_text_evidence_path: None,
             }),
+            [flag, fixture_dir]
+                if flag == OsStr::new("--composite") && !is_flag_like(fixture_dir) =>
+            {
+                Ok(Self {
+                    fixture_dir: PathBuf::from(fixture_dir),
+                    frame_index: 0,
+                    mode: NativeMode::Window,
+                    strict_text_evidence_path: None,
+                })
+            }
             [flag] if flag == OsStr::new("--demo") => Ok(Self {
                 fixture_dir: PathBuf::new(),
                 frame_index: 0,
@@ -794,13 +829,18 @@ impl From<NativeWindowError> for NativeAppError {
     }
 }
 
-#[derive(Debug)]
 struct NativeArgsError;
+
+impl std::fmt::Debug for NativeArgsError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(self, formatter)
+    }
+}
 
 impl Display for NativeArgsError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(
-            "Usage: native-render-everywhere [--demo|--check|--smoke|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
+            "Usage: native-render-everywhere [--demo|--composite|--check|--smoke|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
         )
     }
 }
@@ -2763,6 +2803,7 @@ fn open_fixture_window(loaded: &LoadedFixture) -> Result<(), NativeWindowError> 
         WindowOptions::default(),
     )
     .map_err(NativeWindowError::window)?;
+    window.set_target_fps(60);
 
     while window.is_open() && !window.is_key_down(Key::Escape) {
         window
@@ -2770,7 +2811,7 @@ fn open_fixture_window(loaded: &LoadedFixture) -> Result<(), NativeWindowError> 
             .map_err(NativeWindowError::window)?;
     }
 
-    Ok(())
+    std::process::exit(0);
 }
 
 fn open_demo_window() -> Result<(), NativeAppError> {
@@ -2813,7 +2854,7 @@ fn open_demo_window() -> Result<(), NativeAppError> {
             .map_err(NativeWindowError::window)?;
     }
 
-    Ok(())
+    std::process::exit(0);
 }
 
 fn minifb_buffer(image: &RenderedImage) -> Result<Vec<u32>, NativeWindowError> {
@@ -3832,6 +3873,17 @@ mod tests {
         assert_eq!(
             args.fixture_dir,
             PathBuf::from("fixtures/render-everywhere/hello-panel")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn composite_window_requires_a_fixture_path() -> Result<(), NativeAppError> {
+        let args = NativeArgs::parse(["native", "--composite", "mixed"].map(OsString::from))?;
+        assert_eq!(args.mode, NativeMode::Window);
+        assert_eq!(args.fixture_dir, PathBuf::from("mixed"));
+        assert!(
+            NativeArgs::parse(["native", "--composite", "--smoke"].map(OsString::from)).is_err()
         );
         Ok(())
     }
