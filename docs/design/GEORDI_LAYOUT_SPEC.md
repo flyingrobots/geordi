@@ -1,82 +1,36 @@
 # Geordi Layout Engine (`geordi-layout`) Design Specification
 
-**Status**: Proposed Architecture & Design  
-**Author**: Flying Robots  
-**Date**: 2026-09-07  
-**Crate**: `crates/geordi-layout`  
-**Parent Workspace**: `geordi`  
+**Status**: Proposed Architecture & Design
+**Author**: Flying Robots
+**Date**: 2026-09-07
+**Crate**: `crates/geordi-layout`
+**Parent Workspace**: `geordi`
 
 ---
 
-## 1. Executive Summary & Thesis
+## Proposal and contract boundary
 
-`geordi-layout` is the deterministic spatial resolution engine for Geordi. It takes semantic UI trees, styling constraints, and unshaped text runs, and resolves them into explicit, content-addressed `geordi-ir/1` scene artifacts containing fixed-point line boxes, bounding rectangles, and positioned glyph coordinates.
+CSS-D is a proposed compiler input for documents and components. The compiler would resolve styles
+and sizes before emitting geometry. Today the rectangle scene and strict positioned glyph-run
+fixture have distinct consumers. A layout implementation must name the output profile for each
+feature it lowers. A matching layout receipt establishes agreement on layout data. Pixel parity
+requires a separate renderer witness.
 
-### The Question: "Is Supporting CSS Nuts?"
+## Solver and shaping evidence
 
-**No, it is not nuts—provided we support a *strict, deterministic subset* of CSS.**
-
-Full browser CSS is non-deterministic, legacy-burdened, and host-dependent (e.g. ambient platform font fallback, browser-specific subpixel raster rounding, unpredictable inline-block baseline alignments, and quirk-mode float margin collapsing).
-
-Instead of cloning a 25-year-old browser engine, `geordi-layout` implements **Deterministic CSS Substrate (CSS-D)**:
-1. **Modern Layout Models**: Flexbox and CSS Grid semantics (powered by a deterministic solver such as Taffy).
-2. **Deterministic Text Flow**: Word wrapping, line height, text-align, letter-spacing, and padding computed against pinned, content-addressed font metrics (`geordi-font-pack/1`).
-3. **No Ambient Cascading Chaos**: Style resolution is pure, explicit, and compile-time verifiable.
-
----
-
-## 2. System Pipeline & Boundary
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        AUTHORING LAYER                                 │
-│  - Markdown / CommonMark AST                                           │
-│  - Bijou Component Directives                                          │
-│  - CSS-D (Deterministic CSS Subset: Flex, Grid, Margins, Typography)   │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                      GEORDI-LAYOUT ENGINE                              │
-│                                                                        │
-│   ┌─────────────────────┐             ┌────────────────────────────┐   │
-│   │  Style Resolution   │             │   Text-Prep & Line Boxer   │   │
-│   │  - Flexbox / Grid   │             │   - Content-addressed TTF  │   │
-│   │  - Margin / Padding │             │   - Word break / Wrapping  │   │
-│   │  - Border metrics   │             │   - 26.6 Fixed-point Coord │   │
-│   └──────────┬──────────┘             └─────────────┬──────────────┘   │
-│              │                                      │                  │
-│              └──────────────────┬───────────────────┘                  │
-│                                 │                                      │
-│                                 ▼                                      │
-│                [ Spatial Constraint Solver (Taffy) ]                   │
-│               Outputs exact 2D coordinates (x, y, w, h)                │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                        GEORDI-IR EMISSION                              │
-│  - `geordi-ir/1` Rectangles, Meshes, and Transform DAG                 │
-│  - `geordi-strict-positioned-glyph-run/1` (LineBoxes + GlyphRuns)      │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                        GEORDI-RENDERER                                 │
-│  - Deterministic GPU Rasterization (Metal / WGPU / Software)           │
-│  - Bit-for-bit SHA-256 Render Receipt                                 │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
----
+The [Taffy study](2026-11-taffy-wasm32-determinism.md) compared the floating-point layout fields
+of a fixed corpus on native and wasm32 targets. The [Rustybuzz study](2026-11-rustybuzz-wasm32-determinism.md)
+compared shaped glyph data. Both studies report matching streams on the tested configurations.
+Neither study defines CSS-D conversion, overflow, line breaking, or a rounding rule for converting
+solver outputs to fixed-point coordinates. Those decisions need fixtures before adoption.
 
 ## 3. The CSS-D (Deterministic CSS) Subset
 
-`geordi-layout` supports the core CSS box and typography properties that matter for modern document and UI authoring, while refusing ambiguous or non-deterministic properties.
+The table is the proposed authoring vocabulary. Each group requires an explicit lowering rule and a fixture before an implementation may advertise support.
 
-### 3.1 Supported CSS Properties
+### 3.1 Candidate CSS properties
 
-| Category | Supported Properties |
+| Category | Proposed properties |
 | :--- | :--- |
 | **Box Model** | `display` (`flex`, `grid`, `block`, `none`), `width`, `height`, `min/max-width`, `min/max-height`, `padding`, `margin`, `border-width`, `box-sizing` (`border-box`) |
 | **Flexbox** | `flex-direction`, `flex-wrap`, `justify-content`, `align-items`, `align-self`, `align-content`, `flex-grow`, `flex-shrink`, `flex-basis`, `gap` |
@@ -84,7 +38,8 @@ Instead of cloning a 25-year-old browser engine, `geordi-layout` implements **De
 | **Typography** | `font-family` (content-addressed hash), `font-size`, `line-height`, `font-weight`, `letter-spacing`, `text-align` (`left`, `right`, `center`, `justify`), `word-break`, `white-space` |
 | **Appearance** | `background-color`, `border-color`, `border-radius`, `opacity`, `color` |
 
-### 3.2 Explicitly Excluded (Banned) CSS Properties
+### 3.2 Explicitly excluded CSS properties
+
 - **No `float` / `clear`**: Eliminates non-deterministic margin-collapsing edge cases.
 - **No unpinned system fonts**: `font-family: system-ui` is forbidden; fonts must be explicit content-addressed font packs.
 - **No CSS cascade specificity wars**: Styles are passed either inline or via deterministic atomic class dictionaries.
@@ -96,7 +51,10 @@ Instead of cloning a 25-year-old browser engine, `geordi-layout` implements **De
 
 Geordi’s strict text milestone requires `text.lineBoxes` and `text.positionedGlyphRuns`.
 
-`geordi-layout` computes these using the following deterministic algorithm:
+The [strict text contract](2026-05-strict-positioned-glyph-run-plan.md) currently rejects multiline
+wrapping. Keep single-line fixtures valid. Multiline needs a new declared capability with explicit
+baselines, line membership, overflow, and break rules. The following steps describe a candidate
+compiler algorithm. The choice of break algorithm and Unicode data version remains open:
 
 1. **Font Ingress**: Loads the pinned `geordi-font-pack/1` TTF asset via zero-copy parser (`ttf-parser`).
 2. **Measurement Phase**:
@@ -112,9 +70,21 @@ Geordi’s strict text milestone requires `text.lineBoxes` and `text.positionedG
 
 ---
 
+### Property and milestone gates
+
+- Box model, flex, and grid require golden sizes for constrained and unconstrained axes, including
+  ties, percentage resolution, and overflow. Freeze quantization before exporting coordinates.
+- Typography requires pinned font bytes, shaping inputs, line breaks, and a per-line baseline.
+  Font metrics alone do not identify the shaped glyphs. Keep shaping in preparation.
+- Appearance needs a supported scene primitive and a compositing rule for every emitted effect.
+  Reject unsupported effects, including rounded borders where the target lacks that primitive.
+- Reject excluded properties and ambient font lookup at compilation. Record the property and node.
+- Treat each milestone below as a proposal. First establish solver and text fixtures, then add
+  lowering and parsing, and finally compare canonical output bytes across named targets.
+
 ## 5. Crate Architecture (`crates/geordi-layout`)
 
-```
+```text
 crates/geordi-layout/
 ├── Cargo.toml
 ├── src/
