@@ -347,6 +347,31 @@ function exportSummary(item) {
   return item.text === null ? exportHeadline(item) : `${exportHeadline(item)} ${item.text}`;
 }
 
+/** Find a set of active export conditions that gains or loses a runtime entry point. */
+function diffRuntimeBranches(item, before, after, out) {
+  if (jsonEqual(before, after)) return;
+  const fallback = { conditions: [], available: false };
+  const available = (branches, active) => (branches.find(({ conditions }) => conditions.every((condition) => active.has(condition))) ?? fallback).available;
+  const reported = new Set();
+  const active = new Set();
+  // With first-match conditions, a witness needs only the conditions of the winning
+  // branch on each side. Dropping any others cannot enable an earlier branch.
+  for (const oldBranch of [...before, fallback]) {
+    for (const newBranch of [...after, fallback]) {
+      active.clear();
+      oldBranch.conditions.forEach((condition) => active.add(condition));
+      newBranch.conditions.forEach((condition) => active.add(condition));
+      const oldAccess = available(before, active);
+      const newAccess = available(after, active);
+      if (oldAccess === newAccess || reported.has(newAccess)) continue;
+      const environment = [...active].sort().join(', ') || 'default';
+      const description = (accessible) => `${environment}: ${accessible ? 'available' : 'unavailable'}`;
+      out.push(tsDifference(item, 'changed', newAccess ? 'additive' : 'breaking', `runtime resolution ${newAccess ? 'became available' : 'was lost'} for export conditions: ${environment}`, description(oldAccess), description(newAccess)));
+      reported.add(newAccess);
+    }
+  }
+}
+
 function diffEntries(base, head, out) {
   for (const subpath of [...new Set([...base.keys(), ...head.keys()])].sort()) {
     const b = base.get(subpath);
@@ -356,19 +381,27 @@ function diffEntries(base, head, out) {
       out.push(tsDifference(item, 'removed', 'breaking', 'a package.json export was removed: imports of this subpath no longer resolve', b.target, null));
     } else if (b === undefined) {
       out.push(tsDifference(item, 'added', 'additive', 'a package.json export was added', null, a.target));
-    } else if (b.target !== a.target) {
-      out.push(tsDifference(item, 'changed', 'unknown', 'a package.json export now names a different kind of target or file; what it serves may have changed', b.target, a.target));
+    } else {
+      diffRuntimeBranches(item, b.branches, a.branches, out);
+      if (b.target !== a.target) {
+        out.push(tsDifference(item, 'changed', 'unknown', 'a package.json export now names a different kind of target or file; what it serves may have changed', b.target, a.target));
+      }
     }
   }
 }
 
-/** Overloads: one signature on each side that differs is a changed signature; otherwise a set difference. */
+/** Overloads: one signature on each side that differs is a changed signature; otherwise compare retained order and added or removed signatures. */
 function diffSignatures(item, before, after, out, what) {
   if (before.length === 1 && after.length === 1) {
     if (before[0] !== after[0]) {
       out.push(tsDifference(item, 'changed', 'breaking', `the ${what} changed`, before[0], after[0]));
     }
     return;
+  }
+  const retainedBefore = [...new Set(before)].filter((signature) => after.includes(signature));
+  const retainedAfter = [...new Set(after)].filter((signature) => before.includes(signature));
+  if (retainedBefore.some((signature, index) => signature !== retainedAfter[index])) {
+    out.push(tsDifference(item, 'changed', 'breaking', `the order of overloads of the ${what} changed: calls may select a different overload`, retainedBefore.join('; '), retainedAfter.join('; ')));
   }
   for (const signature of before.filter((entry) => !after.includes(entry))) {
     out.push(tsDifference(item, 'removed', 'breaking', after.length === 0 ? `the ${what} was removed` : `an overload of the ${what} was removed or changed: calls that matched it may no longer compile`, signature, null));
@@ -385,6 +418,9 @@ function diffSignatures(item, before, after, out, what) {
 function addedMember(item, member) {
   if (member.owner === 'enum') {
     return tsDifference(item, 'added', 'unknown', 'a member was added to an exported enum: exhaustive switches over it may no longer compile', null, member.text);
+  }
+  if (member.abstract) {
+    return tsDifference(item, 'added', 'breaking', 'an abstract member was added: existing concrete subclasses must implement it', null, member.text);
   }
   if (member.owner === 'class' || member.optional) {
     return tsDifference(item, 'added', 'additive', member.optional ? 'an optional member was added' : 'a member was added to an exported class', null, member.text);

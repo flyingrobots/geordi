@@ -144,7 +144,8 @@ A package's entry points are the subpaths of its `package.json` `exports`, or `.
 target) is a file under the package's `outDir` maps back to the source under its `rootDir`, read
 from the package's own `tsconfig.json`: `./dist/node.d.ts` is `src/node.ts`. Any other entry point,
 such as `./shaders/*` or a JSON file, is recorded by its target string. An entry point that names
-a declaration file with no source fails the snapshot.
+a declaration file with no source fails the snapshot. The gate compares the runtime availability
+of each subpath separately, including conditional exports and their default fallbacks.
 
 Each source is compiled with the first tsconfig that includes it: `tsconfig.json`, then the files
 the package's `build` script passes to `tsc -p`, in order. That is how
@@ -188,7 +189,8 @@ For each export of an entry point, the gate compares:
   object type alias: name, optional, `readonly`, `protected`, method or property, and type.
   Private members are skipped;
 - the type of a constant or variable, and the text of any other type alias;
-- the members of an enum and their values.
+- the members of an enum and their values;
+- namespace exports recursively, including their type-only names.
 
 Types are printed by the compiler, with inferred types written out, so a return type that changes
 without its declaration text changing is seen. Parameter names are left out of signatures, because
@@ -199,12 +201,13 @@ by the order it created each type.
 | --- | --- |
 | An entry point, export or member removed (a rename is a removal and an addition) | breaking |
 | An export's kind changed, or it became type-only | breaking |
-| A signature changed, or an overload removed or changed | breaking |
+| A signature changed, or an overload removed, changed or reordered | breaking |
 | Type parameters, a constant's type or a type alias's text changed | breaking |
-| A member's type, optionality, `readonly` or `protected` changed | breaking |
+| A member's type, optionality, `readonly`, `protected` or `abstract` changed | breaking |
+| A runtime condition lost access to an entry point, or an abstract member was added to a class | breaking |
 | A required member added to an interface or object type | breaking |
 | An entry point, export or overload added | additive |
-| An optional member added, or any member added to a class | additive |
+| A runtime condition gained access, an optional nonabstract member was added, or a concrete member was added to a class | additive |
 | A type-only export that can now be used as a value | additive |
 | An enum member added | unknown, treated as breaking |
 | A non-TypeScript entry point that now names a different target | unknown, treated as breaking |

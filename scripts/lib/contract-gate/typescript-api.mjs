@@ -99,6 +99,40 @@ export function publishedPackages(tree, directory = PACKAGES_DIR) {
 // Entry points
 // ---------------------------------------------------------------------------------------------
 
+/** Runtime export branches in manifest order. A null target explicitly blocks its branch. */
+function runtimeBranches(value, conditions = []) {
+  if (Array.isArray(value)) {
+    // A null selected by a conditional object blocks its later sibling keys. Inside
+    // an array that same null instead tries the next fallback target.
+    if (value.length === 0) return [{ conditions, available: false }];
+    return value.reduceRight((fallback, target) => {
+      const branches = [];
+      // Drop unreachable rules as we compose fallbacks (for example [null, null, ...]).
+      function append(branch) {
+        if (!branches.some((prior) => prior.conditions.every((condition) => branch.conditions.includes(condition)))) {
+          branches.push(branch);
+        }
+      }
+      for (const branch of runtimeBranches(target, conditions)) {
+        if (!branch.available) {
+          for (const next of fallback) {
+            append({ conditions: [...branch.conditions, ...next.conditions.filter((condition) => !branch.conditions.includes(condition))], available: next.available });
+          }
+        }
+        append(branch);
+      }
+      fallback.forEach(append);
+      return branches;
+    }, []);
+  }
+  if (value === null || typeof value === 'string') {
+    return [{ conditions, available: value !== null }];
+  }
+  return Object.entries(value)
+    .filter(([condition]) => condition !== 'types')
+    .flatMap(([condition, target]) => runtimeBranches(target, condition === 'default' ? conditions : [...conditions, condition]));
+}
+
 /** The `types` target of an export condition object, or its import/default target. */
 function conditionTargets(value) {
   if (typeof value === 'string') {
@@ -134,17 +168,17 @@ function entryPoints(manifest) {
     const types = typeof manifest.types === 'string' ? manifest.types : typeof manifest.typings === 'string' ? manifest.typings : null;
     const runtime = typeof manifest.main === 'string' ? manifest.main : null;
     if (types !== null || runtime !== null) {
-      entries.set('.', { types, runtime });
+      entries.set('.', { types, runtime, branches: runtimeBranches(runtime) });
     }
     return entries;
   }
   const isSubpathMap = typeof exports === 'object' && exports !== null && !Array.isArray(exports) && Object.keys(exports).some((key) => key.startsWith('.'));
   if (!isSubpathMap) {
-    entries.set('.', conditionTargets(exports));
+    entries.set('.', { ...conditionTargets(exports), branches: runtimeBranches(exports) });
     return entries;
   }
   for (const subpath of Object.keys(exports).sort()) {
-    entries.set(subpath, conditionTargets(exports[subpath]));
+    entries.set(subpath, { ...conditionTargets(exports[subpath]), branches: runtimeBranches(exports[subpath]) });
   }
   return entries;
 }
@@ -561,10 +595,11 @@ class Reader {
       const readonly = (modifiers & ts.ModifierFlags.Readonly) !== 0 || accessorOnly;
       const method = (flags & ts.SymbolFlags.Method) !== 0;
       const protectedMember = (modifiers & ts.ModifierFlags.Protected) !== 0;
+      const abstract = (modifiers & ts.ModifierFlags.Abstract) !== 0;
       const memberType = checker.getTypeOfSymbol(property);
       const body = method ? this.signatures(memberType, ts.SignatureKind.Call).join('; ') : this.type(memberType);
-      const text = `${protectedMember ? 'protected ' : ''}${readonly ? 'readonly ' : ''}${method ? 'method ' : ''}${name}${optional ? '?' : ''}: ${body}`;
-      members.set(name, { optional, readonly, method, owner, text });
+      const text = `${protectedMember ? 'protected ' : ''}${abstract ? 'abstract ' : ''}${readonly ? 'readonly ' : ''}${method ? 'method ' : ''}${name}${optional ? '?' : ''}: ${body}`;
+      members.set(name, { optional, readonly, method, abstract, owner, text });
     }
     for (const info of checker.getIndexInfosOfType(type)) {
       const key = `[${this.type(info.keyType)}]`;
@@ -660,6 +695,21 @@ class Reader {
   }
 }
 
+/** Walk named exports, keeping namespace aliases distinct and stopping recursive module links. */
+function* moduleExports(ts, checker, moduleSymbol, path = [], ancestors = new Set()) {
+  const parents = new Set(ancestors).add(moduleSymbol);
+  for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
+    const target = (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
+    const segments = [...path, symbol.name];
+    // Quote non-identifiers so a literal export named "a.b" differs from namespace a's b.
+    const name = segments.map((segment) => ts.isIdentifierText(segment, ts.ScriptTarget.Latest) ? segment : stringifyJson(segment)).join('.');
+    yield { name, target, segments };
+    if ((target.flags & ts.SymbolFlags.Module) !== 0 && !parents.has(target)) {
+      yield* moduleExports(ts, checker, target, segments, parents);
+    }
+  }
+}
+
 /** The export names of a module that cannot be used as values: decided by the checker itself. */
 function probeSource(entryFile, probeFile, names) {
   // The probe sits beside the entry source; `./x.js` names `./x.ts` under every resolution mode.
@@ -667,7 +717,7 @@ function probeSource(entryFile, probeFile, names) {
   if (!from.startsWith('.')) {
     from = `./${from}`;
   }
-  return [`import * as entry from ${stringifyJson(from)};`, ...names.map((name) => `void entry[${stringifyJson(name)}];`), ''].join('\n');
+  return [`import * as entry from ${stringifyJson(from)};`, ...names.map(({ segments }) => `void entry${segments.map((segment) => `[${stringifyJson(segment)}]`).join('')};`), ''].join('\n');
 }
 
 function readEntry(ts, program, reader, entryFile, probeFile, names, entryLabel, problems) {
@@ -685,13 +735,12 @@ function readEntry(ts, program, reader, entryFile, probeFile, names, entryLabel,
     if (line === 0) {
       problems.push(`the probe cannot import ${entryLabel}: TS${String(diagnostic.code)} ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`);
     } else {
-      typeOnly.add(names[line - 1]);
+      typeOnly.add(names[line - 1].name);
     }
   }
   const exports = new Map();
-  for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
-    const target = (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
-    exports.set(symbol.name, reader.describe(target, (target.flags & ts.SymbolFlags.Value) !== 0 && typeOnly.has(symbol.name)));
+  for (const { name, target } of moduleExports(ts, checker, moduleSymbol)) {
+    exports.set(name, reader.describe(target, typeOnly.has(name)));
   }
   return exports;
 }
@@ -703,14 +752,9 @@ function valueCandidates(ts, program, entryFile) {
   if (moduleSymbol === undefined) {
     return [];
   }
-  return checker
-    .getExportsOfModule(moduleSymbol)
-    .filter((symbol) => {
-      const target = (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
-      return (target.flags & ts.SymbolFlags.Value) !== 0;
-    })
-    .map((symbol) => symbol.name)
-    .sort();
+  return [...moduleExports(ts, checker, moduleSymbol)]
+    .filter(({ target }) => (target.flags & ts.SymbolFlags.Value) !== 0)
+    .map(({ name, segments }) => ({ name, segments }));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -755,7 +799,7 @@ function packageApi(ts, tree, pkg, packages, installRoot) {
           [`${pkg.dir}/package.json`],
         );
       }
-      entries.set(subpath, { typescript: false, target: targets.runtime ?? 'null' });
+      entries.set(subpath, { typescript: false, target: targets.runtime ?? 'null', branches: targets.branches });
       continue;
     }
     const absolute = tree.absolute(source);
@@ -766,7 +810,7 @@ function packageApi(ts, tree, pkg, packages, installRoot) {
         [source],
       );
     }
-    entries.set(subpath, { typescript: true, target: 'typescript' });
+    entries.set(subpath, { typescript: true, target: 'typescript', branches: targets.branches });
     const list = jobs.get(config.path) ?? { config, entries: [] };
     list.entries.push({ subpath, source, absolute });
     jobs.set(config.path, list);

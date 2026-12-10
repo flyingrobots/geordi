@@ -457,3 +457,55 @@ test('this repository\'s published packages are snapshotted from a git tree extr
   assert.ok(packages.includes('@flyingrobots/geordi-bijou-gpu/0'), packages.join(', '));
   assert.equal(packages.length, 10, packages.join(', '));
 });
+
+test('runtime export conditions survive independently of declarations', () => {
+  const tree = (runtime) => apiTree(API_INDEX, {
+    'packages/api/package.json': {
+      ...apiTree()['packages/api/package.json'],
+      exports: { '.': { types: './dist/index.d.ts', ...runtime } },
+    },
+  });
+  const esm = { import: './dist/index.js' };
+  for (const fallback of [{}, { require: './dist/index.cjs' }]) {
+    const lost = compare(tree({ ...esm, ...fallback }), tree(fallback));
+    assert.equal(differenceOf(lost, 'entry .')?.classification, 'breaking');
+    assert.deepEqual(codes(lost), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+  }
+  assert.deepEqual(compare(tree(esm), tree({ default: esm.import })).differences.map((d) => d.classification), ['additive']);
+  const fallbackArray = { import: [{ node: null, default: './dist/index.js' }, './dist/other.js'] };
+  assert.deepEqual(compare(tree(esm), tree(fallbackArray)).differences, []);
+});
+
+test('reordering retained overloads is breaking', () => {
+  const first = 'export declare function parse(x: string): 1;';
+  const second = 'export declare function parse(x: string | number): 2;';
+  const run = compare(apiTree([first, second].join('\n')), apiTree([second, first].join('\n')));
+  assert.equal(differenceOf(run, 'signature parse')?.classification, 'breaking');
+});
+
+test('namespace members include values, types, and nested re-exports', () => {
+  const index = 'export * as api from "./names.js";';
+  const tree = (contents) => apiTree(index, {
+    'packages/api/src/names.ts': contents + '\nexport * as nested from "./names.js";',
+  });
+  const run = compare(tree('export declare function run(): void; export interface Options {}'), tree('export {};'));
+  assert.equal(differenceOf(run, 'export api.run')?.classification, 'breaking');
+  assert.equal(differenceOf(run, 'export api.Options')?.classification, 'breaking');
+  const nested = (qualifier) => apiTree(index, {
+    'packages/api/src/names.ts': 'export * as nested from "./leaf.js";',
+    'packages/api/src/leaf.ts': 'export ' + qualifier + '{ Renderer } from "./renderer.js";',
+    'packages/api/src/renderer.ts': 'export class Renderer {}',
+  });
+  const typeOnly = compare(nested(''), nested('type '));
+  assert.equal(differenceOf(typeOnly, 'export api.nested.Renderer')?.classification, 'breaking');
+});
+
+test('abstract class members introduce obligations for existing subclasses', () => {
+  const tree = (body) => apiTree('export abstract class Renderer { ' + body + ' }');
+  const added = compare(tree(''), tree('abstract render(): void;'));
+  assert.equal(differenceOf(added, 'member Renderer.render')?.classification, 'breaking');
+  const optional = compare(tree(''), tree('abstract render?(): void;'));
+  assert.equal(differenceOf(optional, 'member Renderer.render')?.classification, 'breaking');
+  const changed = compare(tree('render(): void {}'), tree('abstract render(): void;'));
+  assert.equal(differenceOf(changed, 'member Renderer.render')?.classification, 'breaking');
+});
