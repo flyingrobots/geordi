@@ -36,6 +36,16 @@ jobs:
       - name: Build geordi-ir for wasm32
         run: cargo build -p geordi-ir --target wasm32-unknown-unknown
 
+      - name: Verify integer raster coordinates and Wasm portability
+        run: |
+          node scripts/check-no-float.mjs
+          node scripts/check-raster-mir.mjs
+          cargo clippy -p geordi-raster --all-targets -- -D warnings
+          cargo clippy -p geordi-raster --target wasm32-unknown-unknown -- -D warnings
+          node --test scripts/check-no-float.test.mjs
+          cargo test -p geordi-raster
+          cargo build -p geordi-raster --target wasm32-unknown-unknown
+
       # Compares every public contract of this commit with its base: the merge base with the pull
       # request's base branch, or the previous tip on a push. Fails closed. See docs/contract-gate.md.
       - name: Contract gate (public contracts against the merge base)
