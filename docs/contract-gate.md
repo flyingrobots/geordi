@@ -147,6 +147,8 @@ such as `./shaders/*` or a JSON file, is recorded by its target string. An entry
 a declaration file with no source fails the snapshot. The gate compares the runtime availability
 of each subpath separately, including conditional exports and their default fallbacks. If conditions
 name distinct declaration files, their public exports are compared under the condition names.
+When several conditions match, the gate also compares the exports selected by the first matching
+branch in each manifest. Reordering `node` and `import` can change what Node ESM callers see.
 A workspace import of such an entry currently fails the snapshot because the workspace resolver
 cannot choose its declarations unambiguously.
 
@@ -186,7 +188,8 @@ For each export of an entry point, the gate compares:
 - whether it is type-only, which means a value that the entry point lets consumers use only as a
   type. This covers `export type { X }` and `export type * from`. The gate decides it by asking the
   compiler whether the value can be used, through a probe file beside the entry source;
-- the ordered overloads of functions, methods and constructors;
+- the ordered overloads of functions, methods (including optional ones) and constructors, and
+  whether a constructor is public, protected or private;
 - the type parameters of an interface, class or type alias;
 - the members of an interface, a class (instance and static, inherited ones included) or an
   object type alias: name, optional, `readonly`, `protected`, method or property, and type.
@@ -212,7 +215,9 @@ by the order it created each type.
 | Type parameters, a constant's type or a type alias's text changed | breaking |
 | A member's type, optionality, `readonly`, `protected` or `abstract` changed | breaking |
 | A runtime condition lost access to an entry point, or an abstract member was added to a class | breaking |
-| A required member added to an interface or object type | breaking |
+| A required member or an index constraint added to an interface or object type | breaking |
+| Access to a constructor narrowed | breaking |
+| Access to a constructor widened | additive |
 | An entry point, export or overload added | additive |
 | A runtime condition gained access, an optional nonabstract member was added, or a concrete member was added to a class | additive |
 | A type-only export that can now be used as a value | additive |

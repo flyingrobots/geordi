@@ -557,3 +557,42 @@ test('method overload additions, removals and relative order match free-function
   assert.equal(differenceOf(compare(tree(str + num), tree(str)), 'member Parser.parse')?.classification, 'breaking');
   assert.equal(differenceOf(compare(tree(str + num), tree(num + str)), 'member Parser.parse')?.classification, 'breaking');
 });
+
+test('an optional method keeps its call signatures under strictNullChecks', () => {
+  const tree = (parameters) => apiTree(`export interface Canvas { getBoundingClientRect?(${parameters}): number; }`);
+  const run = compare(tree(''), tree('scale: number'));
+  assert.equal(differenceOf(run, 'member Canvas.getBoundingClientRect')?.classification, 'breaking');
+});
+
+test('constructor access controls construction and subclassing', () => {
+  const tree = (access) => apiTree(`export declare class Renderer { ${access} constructor(width: number); }`);
+  for (const [before, after] of [['public', 'protected'], ['protected', 'private']]) {
+    const run = compare(tree(before), tree(after));
+    assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+    assert.equal(differenceOf(run, 'constructor Renderer')?.classification, 'breaking');
+  }
+});
+
+test('the first matching export condition selects the Node ESM declaration', () => {
+  const node = { types: './dist/node.d.ts', default: './dist/node.js' };
+  const esm = { types: './dist/esm.d.ts', default: './dist/esm.js' };
+  const tree = (conditions, nodeSource = 'export const nodeOnly = 1;') => apiTree('', {
+    'packages/api/src/node.ts': nodeSource,
+    'packages/api/src/esm.ts': 'export const shared = 1;',
+    'packages/api/package.json': { ...apiTree()['packages/api/package.json'], exports: { '.': conditions } },
+  });
+  const before = { node, import: esm };
+  const after = { import: esm, node };
+  const run = compare(tree(before), tree(after));
+  assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+  assert.ok(run.differences.some((d) => d.item.includes('nodeOnly') && d.item.includes('import') && d.item.includes('node') && d.classification === 'breaking'));
+  assert.deepEqual(compare(tree(before, 'export const shared = 1;'), tree(after, 'export const shared = 1;')).differences, []);
+});
+
+test('a new index signature constrains variables with extra properties', () => {
+  const base = apiTree('export interface Options { count: number; }');
+  const head = apiTree('export interface Options { count: number; [key: string]: number; }');
+  assert.equal(differenceOf(compare(base, head), 'member Options.[string]')?.classification, 'breaking');
+  const recorded = compare(base, { ...head, 'contracts/changes/2026-11-23-demo.json': record(CONTRACT, 'additive') });
+  assert.deepEqual(codes(recorded), ['GEORDI_E_CONTRACT_RECORD_UNDERSTATED']);
+});

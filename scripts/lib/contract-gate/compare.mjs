@@ -347,28 +347,46 @@ function exportSummary(item) {
   return item.text === null ? exportHeadline(item) : `${exportHeadline(item)} ${item.text}`;
 }
 
-/** Find a set of active export conditions that gains or loses a runtime entry point. */
-function diffRuntimeBranches(item, before, after, out) {
-  if (jsonEqual(before, after)) return;
-  const fallback = { conditions: [], available: false };
-  const available = (branches, active) => (branches.find(({ conditions }) => conditions.every((condition) => active.has(condition))) ?? fallback).available;
-  const reported = new Set();
+/** For first-match rules a witness needs only the union of the two winning branches'
+ * conditions. Dropping other conditions cannot enable an earlier branch. */
+function* branchSelections(before, after) {
+  const fallback = { conditions: [] };
   const active = new Set();
-  // With first-match conditions, a witness needs only the conditions of the winning
-  // branch on each side. Dropping any others cannot enable an earlier branch.
+  const select = (branches) => branches.find(({ conditions }) => conditions.every((condition) => active.has(condition)));
   for (const oldBranch of [...before, fallback]) {
     for (const newBranch of [...after, fallback]) {
       active.clear();
       oldBranch.conditions.forEach((condition) => active.add(condition));
       newBranch.conditions.forEach((condition) => active.add(condition));
-      const oldAccess = available(before, active);
-      const newAccess = available(after, active);
-      if (oldAccess === newAccess || reported.has(newAccess)) continue;
-      const environment = [...active].sort().join(', ') || 'default';
-      const description = (accessible) => `${environment}: ${accessible ? 'available' : 'unavailable'}`;
-      out.push(tsDifference(item, 'changed', newAccess ? 'additive' : 'breaking', `runtime resolution ${newAccess ? 'became available' : 'was lost'} for export conditions: ${environment}`, description(oldAccess), description(newAccess)));
-      reported.add(newAccess);
+      yield { old: select(before), current: select(after), environment: [...active].sort().join(', ') || 'default' };
     }
+  }
+}
+
+function diffRuntimeBranches(item, before, after, out) {
+  if (jsonEqual(before, after)) return;
+  const reported = new Set();
+  for (const { old, current, environment } of branchSelections(before, after)) {
+    const oldAccess = old?.available ?? false;
+    const newAccess = current?.available ?? false;
+    if (oldAccess === newAccess || reported.has(newAccess)) continue;
+    const description = (accessible) => `${environment}: ${accessible ? 'available' : 'unavailable'}`;
+    out.push(tsDifference(item, 'changed', newAccess ? 'additive' : 'breaking', `runtime resolution ${newAccess ? 'became available' : 'was lost'} for export conditions: ${environment}`, description(oldAccess), description(newAccess)));
+    reported.add(newAccess);
+  }
+}
+
+function diffDeclarationSelections(subpath, before, after, out) {
+  const compared = new Set();
+  const empty = new Map();
+  for (const { old, current, environment } of branchSelections(before, after)) {
+    const from = old?.exports ? old.label : null;
+    const to = current?.exports ? current.label : null;
+    if (from === to) continue;
+    const pair = canonicalJson([from, to]);
+    if (compared.has(pair)) continue;
+    compared.add(pair);
+    diffExportMaps(old?.exports ?? empty, current?.exports ?? empty, out, `${subpath} [${environment}]:`);
   }
 }
 
@@ -383,6 +401,7 @@ function diffEntries(base, head, out) {
       out.push(tsDifference(item, 'added', 'additive', 'a package.json export was added', null, a.target));
     } else {
       diffRuntimeBranches(item, b.branches, a.branches, out);
+      diffDeclarationSelections(subpath, b.declarations, a.declarations, out);
       if (b.target !== a.target) {
         out.push(tsDifference(item, 'changed', 'unknown', 'a package.json export now names a different kind of target or file; what it serves may have changed', b.target, a.target));
       }
@@ -416,6 +435,9 @@ function diffSignatures(item, before, after, out, what) {
 }
 
 function addedMember(item, member) {
+  if (member.indexSignature) {
+    return tsDifference(item, 'added', 'breaking', 'an index signature now constrains additional properties supplied by callers', null, member.text);
+  }
   if (member.owner === 'enum') {
     return tsDifference(item, 'added', 'unknown', 'a member was added to an exported enum: exhaustive switches over it may no longer compile', null, member.text);
   }
@@ -464,6 +486,11 @@ function diffExport(key, b, a, out) {
     out.push(tsDifference(`export ${key}`, 'changed', 'breaking', 'the type of an export changed', exportSummary(b), exportSummary(a)));
   }
   diffSignatures(`signature ${key}`, b.calls, a.calls, out, 'call signature');
+  if (b.constructorAccess !== a.constructorAccess) {
+    const access = ['private', 'protected', 'public'];
+    const narrower = access.indexOf(a.constructorAccess) < access.indexOf(b.constructorAccess);
+    out.push(tsDifference(`constructor ${key}`, 'changed', narrower ? 'breaking' : 'additive', 'constructor accessibility changed', b.constructorAccess, a.constructorAccess));
+  }
   diffSignatures(`constructor ${key}`, b.constructs, a.constructs, out, 'construct signature');
   diffMembers(`member ${key}`, b.members, a.members, out);
   diffMembers(`static ${key}`, b.statics, a.statics, out);
@@ -473,15 +500,19 @@ function diffTypescript(base, head, out) {
   diffEntries(base?.entries ?? new Map(), head?.entries ?? new Map(), out);
   const before = base?.exports ?? new Map();
   const after = head?.exports ?? new Map();
+  diffExportMaps(before, after, out);
+}
+
+function diffExportMaps(before, after, out, prefix = '') {
   for (const key of [...new Set([...before.keys(), ...after.keys()])].sort()) {
     const b = before.get(key);
     const a = after.get(key);
     if (a === undefined) {
-      out.push(tsDifference(`export ${key}`, 'removed', 'breaking', 'a public export was removed or renamed', exportSummary(b), null));
+      out.push(tsDifference(`export ${prefix}${key}`, 'removed', 'breaking', 'a public export was removed or renamed', exportSummary(b), null));
     } else if (b === undefined) {
-      out.push(tsDifference(`export ${key}`, 'added', 'additive', 'a public export was added', null, exportSummary(a)));
+      out.push(tsDifference(`export ${prefix}${key}`, 'added', 'additive', 'a public export was added', null, exportSummary(a)));
     } else {
-      diffExport(key, b, a, out);
+      diffExport(prefix + key, b, a, out);
     }
   }
 }

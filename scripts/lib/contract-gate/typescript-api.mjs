@@ -99,12 +99,12 @@ export function publishedPackages(tree, directory = PACKAGES_DIR) {
 // Entry points
 // ---------------------------------------------------------------------------------------------
 
-/** Runtime export branches in manifest order. A null target explicitly blocks its branch. */
-function runtimeBranches(value, conditions = []) {
+/** Ordered first-match rules for Node runtime or TypeScript declaration resolution. */
+function exportBranches(value, types, conditions = [], explicit = false) {
   if (Array.isArray(value)) {
     // A null selected by a conditional object blocks its later sibling keys. Inside
     // an array that same null instead tries the next fallback target.
-    if (value.length === 0) return [{ conditions, available: false }];
+    if (value.length === 0) return [{ conditions, target: null, explicit }];
     return value.reduceRight((fallback, target) => {
       const branches = [];
       // Drop unreachable rules as we compose fallbacks (for example [null, null, ...]).
@@ -113,10 +113,10 @@ function runtimeBranches(value, conditions = []) {
           branches.push(branch);
         }
       }
-      for (const branch of runtimeBranches(target, conditions)) {
-        if (!branch.available) {
+      for (const branch of exportBranches(target, types, conditions, explicit)) {
+        if (branch.target === null) {
           for (const next of fallback) {
-            append({ conditions: [...branch.conditions, ...next.conditions.filter((condition) => !branch.conditions.includes(condition))], available: next.available });
+            append({ ...next, conditions: [...branch.conditions, ...next.conditions.filter((condition) => !branch.conditions.includes(condition))] });
           }
         }
         append(branch);
@@ -126,28 +126,25 @@ function runtimeBranches(value, conditions = []) {
     }, []);
   }
   if (value === null || typeof value === 'string') {
-    return [{ conditions, available: value !== null }];
+    return [{ conditions, target: value, explicit }];
   }
   return Object.entries(value)
-    .filter(([condition]) => condition !== 'types')
-    .flatMap(([condition, target]) => runtimeBranches(target, condition === 'default' ? conditions : [...conditions, condition]));
+    .filter(([condition]) => types || condition !== 'types')
+    .flatMap(([condition, target]) => {
+      const unconditional = condition === 'default' || condition === 'types';
+      return exportBranches(target, types, unconditional ? conditions : [...conditions, condition], explicit || condition === 'types');
+    });
 }
 
-/** Declaration sources by condition. A matching types/default leaf ends lookup in its object. */
-function declarationVariants(value, conditions = [], explicit = false) {
-  if (typeof value === 'string') return [{ conditions, target: value, explicit }];
-  if (value === null || typeof value !== 'object') return [];
-  const variants = [];
-  for (const [condition, target] of Object.entries(value)) {
-    const unconditional = condition === 'types' || condition === 'default';
-    variants.push(...declarationVariants(target, unconditional ? conditions : [...conditions, condition], explicit || condition === 'types'));
-    if (unconditional && (typeof target === 'string' || target === null)) break;
-  }
-  return variants;
+function runtimeBranches(value) {
+  return exportBranches(value, false).map(({ conditions, target }) => ({ conditions, available: target !== null }));
 }
 
 function exportTargets(value) {
-  return { ...conditionTargets(value), branches: runtimeBranches(value), variants: declarationVariants(value) };
+  const branches = exportBranches(value, true);
+  // A later rule whose conditions already match an earlier rule can never select a declaration.
+  const variants = branches.filter((branch, index) => !branches.slice(0, index).some((prior) => prior.conditions.every((condition) => branch.conditions.includes(condition))));
+  return { ...conditionTargets(value), branches: runtimeBranches(value), variants };
 }
 
 /** The `types` target of an export condition object, or its import/default target. */
@@ -641,7 +638,7 @@ class Reader {
       const protectedMember = (modifiers & ts.ModifierFlags.Protected) !== 0;
       const abstract = (modifiers & ts.ModifierFlags.Abstract) !== 0;
       const memberType = checker.getTypeOfSymbol(property);
-      const calls = method ? this.signatures(memberType, ts.SignatureKind.Call) : [];
+      const calls = method ? this.signatures(checker.getNonNullableType(memberType), ts.SignatureKind.Call) : [];
       const setter = property.declarations?.find((node) => ts.isSetAccessorDeclaration(node));
       const writeParameter = setter?.parameters.at(-1);
       const writeType = writeParameter === undefined ? '' : `; set: ${this.type(checker.getTypeAtLocation(writeParameter))}`;
@@ -652,7 +649,7 @@ class Reader {
     }
     for (const info of checker.getIndexInfosOfType(type)) {
       const key = `[${this.type(info.keyType)}]`;
-      members.set(key, { optional: true, readonly: info.isReadonly, method: false, owner, text: `${info.isReadonly ? 'readonly ' : ''}${key}: ${this.type(info.type)}` });
+      members.set(key, { indexSignature: true, readonly: info.isReadonly, method: false, owner, text: `${info.isReadonly ? 'readonly ' : ''}${key}: ${this.type(info.type)}` });
     }
     return members;
   }
@@ -693,6 +690,9 @@ class Reader {
       item.typeParameters = this.typeParameters(instance.typeParameters);
       const statics = checker.getTypeOfSymbol(symbol);
       item.constructs = this.signatures(statics, ts.SignatureKind.Construct);
+      const constructor = checker.getSignaturesOfType(statics, ts.SignatureKind.Construct)[0]?.getDeclaration();
+      const access = constructor === undefined ? 0 : ts.getCombinedModifierFlags(constructor);
+      item.constructorAccess = access & ts.ModifierFlags.Private ? 'private' : access & ts.ModifierFlags.Protected ? 'protected' : 'public';
       item.members = this.members(instance, 'class');
       item.statics = this.members(statics, 'class');
     } else if ((flags & ts.SymbolFlags.Interface) !== 0) {
@@ -852,9 +852,14 @@ function packageApi(ts, tree, pkg, packages, installRoot) {
   const entries = new Map();
   const jobs = new Map();
   for (const [subpath, targets] of entryPoints(pkg.manifest)) {
+    const declarations = [];
     const variants = targets.variants.length > 0 ? targets.variants : [{ conditions: [], target: targets.types ?? targets.runtime, explicit: targets.types !== null }];
+    entries.set(subpath, { typescript: false, target: targets.runtime ?? 'null', branches: targets.branches, declarations });
     for (const { conditions, target, explicit } of variants) {
       const label = conditions.length === 0 ? subpath : `${subpath} [${conditions.join(', ')}]`;
+      const choice = { conditions, label, exports: null };
+      declarations.push(choice);
+      if (target === null) continue;
       const source = declarationSource(tree, pkg, target, layout);
       if (source === null) {
         if (explicit) {
@@ -863,7 +868,6 @@ function packageApi(ts, tree, pkg, packages, installRoot) {
             [`${pkg.dir}/package.json`],
           );
         }
-        entries.set(subpath, { typescript: false, target: targets.runtime ?? 'null', branches: targets.branches });
         continue;
       }
       const absolute = tree.absolute(source);
@@ -874,9 +878,9 @@ function packageApi(ts, tree, pkg, packages, installRoot) {
           [pkg.dir],
         );
       }
-      entries.set(subpath, { typescript: true, target: 'typescript', branches: targets.branches });
+      entries.set(subpath, { typescript: true, target: 'typescript', branches: targets.branches, declarations });
       const list = jobs.get(config.path) ?? { config, entries: [] };
-      list.entries.push({ subpath: label, source, absolute });
+      list.entries.push({ subpath: label, source, absolute, choice });
       jobs.set(config.path, list);
     }
   }
@@ -906,7 +910,8 @@ function readProgram(ts, tree, pkg, resolver, installRoot, config, jobEntries, e
   const problems = [];
   for (const entry of jobEntries) {
     const { probeFile, candidates } = names.get(entry.subpath);
-    for (const [name, item] of readEntry(ts, program, reader, entry.absolute, probeFile, candidates, `${pkg.name} ${entry.subpath}`, problems)) {
+    entry.choice.exports = readEntry(ts, program, reader, entry.absolute, probeFile, candidates, `${pkg.name} ${entry.subpath}`, problems);
+    for (const [name, item] of entry.choice.exports) {
       exports.set(exportKey(entry.subpath, name), item);
     }
   }
