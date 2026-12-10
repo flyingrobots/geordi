@@ -287,6 +287,7 @@ pub struct GeordiRenderError {
 
 #[derive(Debug)]
 enum GeordiRenderErrorSource {
+    CompositeText { node_id: String, reason: String },
     UnsupportedNode { kind: String, id: String },
     BufferSize,
     Fill { fill: String, node_id: String },
@@ -336,6 +337,9 @@ impl GeordiRenderError {
 impl Display for GeordiRenderError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match &self.source {
+            GeordiRenderErrorSource::CompositeText { node_id, reason } => {
+                write!(formatter, "Composite text node {node_id}: {reason}")
+            }
             GeordiRenderErrorSource::UnsupportedNode { kind, id } => {
                 write!(formatter, "Unsupported {kind} node {id}")
             }
@@ -366,7 +370,8 @@ impl Error for GeordiRenderError {
         match &self.source {
             GeordiRenderErrorSource::Profile(source) => Some(source),
             GeordiRenderErrorSource::Validation(source) => Some(source),
-            GeordiRenderErrorSource::UnsupportedNode { .. }
+            GeordiRenderErrorSource::CompositeText { .. }
+            | GeordiRenderErrorSource::UnsupportedNode { .. }
             | GeordiRenderErrorSource::BufferSize
             | GeordiRenderErrorSource::Fill { .. }
             | GeordiRenderErrorSource::Integer { .. } => None,
@@ -634,10 +639,7 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
             "Text" => {
                 if let Some(props) = &node.text_props {
                     let fill = parse_fill(&node.id, &props.fill)?;
-                    let scale = (props.font_size / 14.0).max(1.0).round() as usize;
-                    let x = props.x.max(0.0).round() as usize;
-                    let y = props.y.max(0.0).round() as usize;
-                    draw_text_string(&mut image, x, y, scale, &props.content, fill)?;
+                    draw_text_string(&mut image, &node.id, props, fill)?;
                 }
             }
             _ => {
@@ -656,18 +658,36 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
 
 fn draw_text_string(
     image: &mut RenderedImage,
-    start_x: usize,
-    start_y: usize,
-    scale: usize,
-    text: &str,
+    node_id: &str,
+    props: &geordi_ir::GeordiTextProps,
     color: [u8; 4],
 ) -> Result<(), GeordiRenderError> {
-    let char_width = 6 * scale;
-    let mut current_x = start_x;
-
-    for character in text.chars() {
-        draw_glyph_char(image, current_x, start_y, scale, character, color)?;
-        current_x = current_x.saturating_add(char_width);
+    let reject = |reason: String| GeordiRenderError {
+        source: GeordiRenderErrorSource::CompositeText {
+            node_id: node_id.to_owned(),
+            reason,
+        },
+    };
+    if props.font_id != "geordi-stroke" {
+        return Err(reject(format!("unsupported font {}", props.font_id)));
+    }
+    let size = coordinate_to_i64(node_id, "fontSize", props.font_size)?;
+    if size < 14 || size % 14 != 0 {
+        return Err(reject(
+            "fontSize must be a positive multiple of 14".to_owned(),
+        ));
+    }
+    let scale = i128::from(size / 14);
+    let mut x = i128::from(coordinate_to_i64(node_id, "x", props.x)?);
+    let top = i128::from(coordinate_to_i64(node_id, "y", props.y)?) - 8 * scale;
+    for glyph in props.content.chars() {
+        if glyph != ' '
+            && !matches!(glyph, 'A'..='P' | 'R'..='Z' | '0'..='9' | ':' | '-' | '[' | ']' | '.' | '/')
+        {
+            return Err(reject(format!("unsupported glyph {glyph:?}")));
+        }
+        draw_glyph_char(image, x, top, scale, glyph, color)?;
+        x = x.saturating_add(6 * scale);
     }
 
     Ok(())
@@ -675,245 +695,82 @@ fn draw_text_string(
 
 fn draw_glyph_char(
     image: &mut RenderedImage,
-    x: usize,
-    y: usize,
-    scale: usize,
+    x: i128,
+    y: i128,
+    scale: i128,
     character: char,
     color: [u8; 4],
 ) -> Result<(), GeordiRenderError> {
-    let stroke = scale.max(1);
-    let h = 8 * scale;
-    let w = 5 * scale;
-
-    match character.to_ascii_uppercase() {
-        'A' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
+    // Each row stores five ink bits, starting with the leftmost pixel at bit zero.
+    let rows: [u8; 8] = match character {
+        'A' | 'R' => [31, 17, 17, 17, 31, 17, 17, 17],
+        'B' | '8' => [31, 17, 17, 17, 31, 17, 17, 31],
+        'C' => [31, 1, 1, 1, 1, 1, 1, 31],
+        'D' | 'O' | '0' => [31, 17, 17, 17, 17, 17, 17, 31],
+        'E' => [31, 1, 1, 1, 31, 1, 1, 31],
+        'F' => [31, 1, 1, 1, 31, 1, 1, 1],
+        'G' => [31, 1, 1, 1, 29, 17, 17, 31],
+        'H' => [17, 17, 17, 17, 31, 17, 17, 17],
+        'I' => [31, 4, 4, 4, 4, 4, 4, 31],
+        'J' => [16, 16, 16, 16, 17, 17, 17, 31],
+        'K' => [9, 1, 5, 1, 3, 1, 5, 9],
+        'L' => [1, 1, 1, 1, 1, 1, 1, 31],
+        'M' => [31, 21, 21, 21, 21, 17, 17, 17],
+        'N' => [17, 17, 17, 17, 21, 17, 17, 17],
+        'P' => [31, 17, 17, 17, 31, 1, 1, 1],
+        'S' | '5' => [31, 1, 1, 1, 31, 16, 16, 31],
+        'T' => [31, 4, 4, 4, 4, 4, 4, 4],
+        'U' => [17, 17, 17, 17, 17, 17, 17, 31],
+        'V' => [17, 17, 17, 17, 17, 17, 0, 4],
+        'W' => [17, 17, 17, 17, 21, 21, 21, 31],
+        'X' => [17, 0, 0, 0, 4, 0, 0, 17],
+        'Y' => [17, 17, 17, 17, 31, 4, 4, 4],
+        'Z' | '2' => [31, 16, 16, 16, 31, 1, 1, 31],
+        '1' => [4, 6, 4, 4, 4, 4, 4, 31],
+        '3' => [31, 16, 16, 16, 31, 16, 16, 31],
+        '4' => [17, 17, 17, 17, 31, 16, 16, 16],
+        '6' => [31, 1, 1, 1, 31, 17, 17, 31],
+        '7' => [31, 16, 16, 16, 16, 16, 16, 16],
+        '9' => [31, 17, 17, 17, 31, 16, 16, 31],
+        ':' => [0, 0, 4, 0, 0, 0, 4, 0],
+        '-' => [0, 0, 0, 0, 31, 0, 0, 0],
+        '[' => [3, 1, 1, 1, 1, 1, 1, 3],
+        ']' => [7, 4, 4, 4, 4, 4, 4, 7],
+        '.' => [0, 0, 0, 0, 0, 0, 0, 4],
+        '/' => [16, 0, 0, 0, 4, 0, 0, 1],
+        _ => [0; 8],
+    };
+    for (row, bits) in (0_i128..8).zip(rows) {
+        for column in 0..5 {
+            if bits & (1 << column) != 0 {
+                fill_rect_pixels(
+                    image,
+                    x + column * scale,
+                    y + row * scale,
+                    scale,
+                    scale,
+                    color,
+                )?;
+            }
         }
-        'B' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-        }
-        'C' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        'D' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-        }
-        'E' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        'F' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-        }
-        'G' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y + h / 2, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x + w / 2, y + h / 2, w / 2, stroke, color)?;
-        }
-        'H' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-        }
-        'I' => {
-            fill_rect_pixels(image, x + w / 2, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        'J' => {
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, stroke, h / 2, color)?;
-        }
-        'K' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + stroke, y + h / 2, stroke, stroke, color)?;
-            fill_rect_pixels(image, x + 2 * stroke, y + h / 4, stroke, stroke, color)?;
-            fill_rect_pixels(image, x + 3 * stroke, y, stroke, stroke, color)?;
-            fill_rect_pixels(image, x + 2 * stroke, y + 3 * h / 4, stroke, stroke, color)?;
-            fill_rect_pixels(image, x + 3 * stroke, y + h - stroke, stroke, stroke, color)?;
-        }
-        'L' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        'M' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w / 2, y + stroke, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-        }
-        'N' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, stroke, color)?;
-        }
-        'O' | '0' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        'P' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h / 2, color)?;
-        }
-        'R' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x + w - stroke, y + h / 2, stroke, h / 2, color)?;
-        }
-        'S' | '5' => {
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y + h / 2, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        'T' => {
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x + w / 2, y, stroke, h, color)?;
-        }
-        'U' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        'V' => {
-            fill_rect_pixels(image, x, y, stroke, 3 * h / 4, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, 3 * h / 4, color)?;
-            fill_rect_pixels(image, x + w / 2, y + h - stroke, stroke, stroke, color)?;
-        }
-        'W' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        'X' => {
-            fill_rect_pixels(image, x, y, stroke, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, stroke, color)?;
-            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, stroke, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y + h - stroke, stroke, stroke, color)?;
-        }
-        'Y' => {
-            fill_rect_pixels(image, x, y, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, h / 2, color)?;
-        }
-        'Z' | '2' => {
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        '1' => {
-            fill_rect_pixels(image, x + w / 2, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w / 4, y + stroke, stroke, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        '3' => {
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-        }
-        '4' => {
-            fill_rect_pixels(image, x, y, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-        }
-        '6' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y + h / 2, stroke, h / 2, color)?;
-        }
-        '7' => {
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-        }
-        '8' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        '9' => {
-            fill_rect_pixels(image, x, y, stroke, h / 2, color)?;
-            fill_rect_pixels(image, x, y, w, stroke, color)?;
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-            fill_rect_pixels(image, x + w - stroke, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w, stroke, color)?;
-        }
-        ':' => {
-            fill_rect_pixels(image, x + w / 2, y + h / 4, stroke, stroke, color)?;
-            fill_rect_pixels(image, x + w / 2, y + 3 * h / 4, stroke, stroke, color)?;
-        }
-        '-' => {
-            fill_rect_pixels(image, x, y + h / 2, w, stroke, color)?;
-        }
-        '[' => {
-            fill_rect_pixels(image, x, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w / 2, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w / 2, stroke, color)?;
-        }
-        ']' => {
-            fill_rect_pixels(image, x + w / 2, y, stroke, h, color)?;
-            fill_rect_pixels(image, x, y, w / 2, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, w / 2, stroke, color)?;
-        }
-        '.' => {
-            fill_rect_pixels(image, x + w / 2, y + h - stroke, stroke, stroke, color)?;
-        }
-        '/' => {
-            fill_rect_pixels(image, x + w - stroke, y, stroke, stroke, color)?;
-            fill_rect_pixels(image, x + w / 2, y + h / 2, stroke, stroke, color)?;
-            fill_rect_pixels(image, x, y + h - stroke, stroke, stroke, color)?;
-        }
-        _ => {}
     }
-
     Ok(())
 }
 
 fn fill_rect_pixels(
     image: &mut RenderedImage,
-    start_x: usize,
-    start_y: usize,
-    width: usize,
-    height: usize,
+    start_x: i128,
+    start_y: i128,
+    width: i128,
+    height: i128,
     color: [u8; 4],
 ) -> Result<(), GeordiRenderError> {
-    let end_x = (start_x + width).min(image.width);
-    let end_y = (start_y + height).min(image.height);
+    let clip =
+        |value: i128, bound: usize| usize::try_from(value.max(0)).unwrap_or(bound).min(bound);
+    let end_x = clip(start_x + width, image.width);
+    let end_y = clip(start_y + height, image.height);
+    let start_x = clip(start_x, image.width);
+    let start_y = clip(start_y, image.height);
 
     for y in start_y..end_y {
         for x in start_x..end_x {
@@ -1845,6 +1702,34 @@ mod tests {
         ir.nodes.retain(|node| node.kind != "Text");
         let result = render_geordi_to_image(&ir);
         assert!(result.is_err_and(|err| err.to_string().contains("Mesh3D node mesh")));
+        Ok(())
+    }
+
+    #[test]
+    fn composite_stroke_text_pixels_and_input_limits() -> Result<(), GeordiRendererTestError> {
+        let mut ir = load_geordi_ir(fixture_path("composite/scene.geordi.json"))?;
+        ir.nodes.retain(|node| node.kind != "Mesh3D");
+        let image = render_geordi_to_image(&ir)?;
+        assert_eq!(image.pixel_at(2, 2), Some([255, 255, 255, 255]));
+        assert_eq!(image.pixel_at(3, 3), Some([16, 24, 32, 255]));
+        if let Some(text) = ir.nodes[1].text_props.as_mut() {
+            text.x = -2.0;
+        }
+        let clipped = render_geordi_to_image(&ir)?;
+        assert_eq!(clipped.pixel_at(0, 3), Some([16, 24, 32, 255]));
+        assert_eq!(clipped.pixel_at(2, 3), Some([255, 255, 255, 255]));
+        for (font, content, size) in [
+            ("other", "A", 14.0),
+            ("geordi-stroke", "λ", 14.0),
+            ("geordi-stroke", "A", f64::MAX),
+        ] {
+            if let Some(text) = ir.nodes[1].text_props.as_mut() {
+                text.font_id = font.to_owned();
+                text.content = content.to_owned();
+                text.font_size = size;
+            }
+            assert!(render_geordi_to_image(&ir).is_err());
+        }
         Ok(())
     }
 

@@ -604,3 +604,13 @@ pnpm test:render-everywhere:strict-text          → metadata equality + coarse 
 pnpm test:render-everywhere:strict-text-generated → text-prep regeneration drift gate
 CI: fixture validation → browser smoke → native smoke → final drift audit
 ```
+
+### Native composite stroke text
+
+A composite `Text` node can select the built-in `geordi-stroke` face. The native renderer
+draws five-column, eight-row glyphs from left to right. Coordinates are integer pixels and
+`y` is the baseline below the eight rows. Size 14 draws one pixel per cell. Positive
+integer multiples of 14 enlarge each cell uniformly. The advance is six cells.
+Drawing clips to the viewport. The repertoire is uppercase A–P and R–Z, digits, space,
+colon, hyphen, square brackets, period, and slash. Unsupported text and fonts produce errors.
+The strict positioned-glyph-run profile continues to consume its pinned outline evidence.
