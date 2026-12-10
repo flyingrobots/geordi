@@ -1,9 +1,8 @@
 # Geordi Status
 
-**Date**: 2026-07-28
+**Date**: 2026-11-08
 **Version**: `0.1.0-dev`
-**Active milestone**: Portable Page Target Proof
-**Current operating map**: [`../BEARING.md`](../BEARING.md)
+**Work tracking**: [GitHub Issues](https://github.com/flyingrobots/geordi/issues)
 
 This document is a stable status signpost. It intentionally avoids fixed package test counts because
 those drift quickly; use CI, the current PR checks, and the commands in [`../README.md`](../README.md)
@@ -11,18 +10,15 @@ for current gate output.
 
 ## Current Position
 
-The repository has moved past pure compiler scaffolding. The active work is a render-everywhere proof
-ladder:
+Geordi completed the following render-everywhere proofs. GitHub Issues tracks open work.
 
 1. Rectangle render-everywhere proof: complete.
 2. Stanford bunny mesh proof: complete for shared asset identity and coarse browser/native rendering
    smoke, not pixel-identical 3D rasterization.
 3. Strict positioned glyph-run text: proof complete, including CI coverage.
-4. Portable Profunctor Page target: implementation and narrow evidence
-   complete; full repository verification and review active.
+4. Portable Profunctor Page target: complete (PR #53).
 
-The current active slice is tracked in [`../BEARING.md`](../BEARING.md). The
-portable page proof consumes the canonical Keep `profunctor-page/0` fixture
+The portable page proof consumes the canonical Keep `profunctor-page/0` fixture
 without taking authority over its content or publication semantics. It emits
 structural target evidence and explicit residuals; it does not claim public
 prose rendering, accessibility behavior, native links, semantic HTML, or
@@ -61,12 +57,12 @@ general text.
 | Bijou GPU WebGPU presenter | `createWebGPUSurfacePresenter()` in `@flyingrobots/geordi-bijou-gpu` runs `bijou-surface.wgsl` verbatim from its bundled shader source unless the host passes another `ShaderSourcePort`, checked against the shader manifest digest, into an `rgba8uint` target and shows it through a separate non-sRGB display pass. It uploads the packer's dirty row spans and the atlas with `queue.writeTexture`, reads frames back with `copyTextureToBuffer` into probed receipts, refuses a missing backend with `BackendUnavailableError` and reports shader and pipeline errors as `RendererFaultError`, and recovers from `device.lost` from the retained staging buffer. Browser probes read back frames bit-identical to the CPU reference oracle in Chrome on Apple Metal (`gpu-probed`) and SwiftShader on the same Mac (`software-probed`); hosted Linux CI exposes no WebGPU adapter and skips them as `capability-refused`. See [`bijou-gpu-webgpu-presenter.md`](./bijou-gpu-webgpu-presenter.md). |
 | Profunctor Page target | `@flyingrobots/geordi-profunctor-page` validates the canonical Keep artifact family and emits deterministic resolved-rectangle IR, a target map, a byte-binding receipt, and a structural SVG witness with explicit residuals and nonclaims. |
 
-## Active Work
+## Portable Page Target Rules
 
-The active milestone is a structural page target proof, not general page or
-text support.
+The portable page target is a structural page target proof, not general page
+or text support. Open work is tracked in GitHub Issues.
 
-Current rules:
+Its rules:
 
 - the website remains page and prose authority;
 - Geordi owns target geometry, render identities, mappings, receipts, and
