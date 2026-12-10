@@ -1,6 +1,6 @@
 //! Integer conformance vectors for device-coordinate conversion.
+use super::RasterCoord;
 use bunny_num::FixedQ32_32;
-use geordi_raster::RasterCoord;
 
 const STEP: i64 = 1 << 24;
 const HALF: i64 = STEP / 2;
@@ -48,5 +48,14 @@ fn conversion_is_monotonic_across_quantization_boundaries() {
             [convert(tie - 1), convert(tie), convert(tie + 1)],
             [Some(cell), Some(cell + 1), Some(cell + 1)]
         );
+    }
+}
+
+#[test]
+fn native_bunny_coordinates_cross_the_raw_boundary_losslessly() {
+    for raw in [-HALF - 1, -HALF, 0, HALF, i64::MAX] {
+        let native = native_bunny_num::FixedQ32_32::from_raw(raw);
+        let raster = RasterCoord::from_q32_32_raw(native.raw());
+        assert_eq!(raster.ok().map(RasterCoord::raw), convert(raw));
     }
 }

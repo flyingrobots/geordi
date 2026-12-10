@@ -19,18 +19,25 @@ impl RasterCoord {
     pub const fn raw(self) -> i32 {
         self.0
     }
+
+    /// Converts a signed Q32.32 raw integer to the nearest raster step, breaking ties toward positive infinity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the rounded coordinate is outside the signed Q24.8 range.
+    pub fn from_q32_32_raw(raw: i64) -> Result<Self, TryFromIntError> {
+        let rounded = (i128::from(raw) + (1 << 23)) >> 24;
+        i32::try_from(rounded).map(Self)
+    }
 }
 
 impl TryFrom<FixedQ32_32> for RasterCoord {
     type Error = TryFromIntError;
 
-    /// Rounds to the nearest raster step, breaking ties toward positive infinity.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the rounded coordinate is outside the signed Q24.8 range.
     fn try_from(value: FixedQ32_32) -> Result<Self, Self::Error> {
-        let rounded = (i128::from(value.raw()) + (1 << 23)) >> 24;
-        i32::try_from(rounded).map(Self)
+        Self::from_q32_32_raw(value.raw())
     }
 }
+
+#[cfg(test)]
+mod tests;

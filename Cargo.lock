@@ -415,6 +415,7 @@ name = "geordi-raster"
 version = "0.1.0"
 dependencies = [
  "bunny-num 0.6.0",
+ "bunny-num 0.7.1",
 ]
 
 [[package]]

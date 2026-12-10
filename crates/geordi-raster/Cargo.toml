@@ -16,3 +16,7 @@ workspace = true
 
 [dependencies]
 bunny-num = "=0.6.0"
+
+[dev-dependencies]
+# The native renderer's Bunny scalar has the same raw Q32.32 representation.
+native-bunny-num = { package = "bunny-num", version = "=0.7.1" }

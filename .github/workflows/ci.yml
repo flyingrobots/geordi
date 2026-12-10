@@ -39,6 +39,8 @@ jobs:
       - name: Verify integer raster coordinates and Wasm portability
         run: |
           node scripts/check-no-float.mjs
+          cargo clippy -p geordi-raster --all-targets -- -D warnings
+          node --test scripts/check-no-float.test.mjs
           cargo test -p geordi-raster
           cargo build -p geordi-raster --target wasm32-unknown-unknown
 
