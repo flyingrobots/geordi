@@ -1,5 +1,5 @@
 {
-  "artifactHash": "sha256:0ddd34bd87134c13fbffd59d6bf68400d5eceb635fecf2d406f290425983d2db",
+  "artifactHash": "sha256:10b3613b8978f05d33181adee2fe255705a6a74dc9af615ee634cbf1d222281e",
   "canvas": {
     "height": 16,
     "width": 16
@@ -38,7 +38,8 @@
       "geordi/core/1",
       "layout.resolved",
       "shape.rect",
-      "paint.solid"
+      "paint.solid",
+      "text.stroke/1"
     ]
   },
   "scenePath": "scene.geordi.json",

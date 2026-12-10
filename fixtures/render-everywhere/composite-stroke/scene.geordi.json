@@ -30,7 +30,8 @@
     "geordi/core/1",
     "layout.resolved",
     "shape.rect",
-    "paint.solid"
+    "paint.solid",
+    "text.stroke/1"
   ],
   "scene": {
     "height": 16,
