@@ -280,7 +280,7 @@ function digestDirectory(root, rel, hash) {
 }
 
 /** A content-addressed copy of the encoder crate with the tree's root manifest and lock. */
-function copyCrate(tree, crate, cacheRoot) {
+export function copyCrate(tree, crate, cacheRoot) {
   if (tree.bytes(`${crate}/Cargo.toml`) === null) {
     throw snapshotError(`${tree.description}: encoder crate ${crate} has no Cargo.toml`, [`${crate}/Cargo.toml`]);
   }
@@ -295,7 +295,7 @@ function copyCrate(tree, crate, cacheRoot) {
   const digest = hash.digest('hex');
   const dir = join(cacheRoot, 'crates', digest);
   // A copy without its manifest is not complete, whatever its marker says: copies made before
-  // the crate filter was fixed (flyingrobots/geordi#219) were empty.
+  // the crate filter was fixed (flyingrobots/geordi#225) were empty.
   if (!existsSync(join(dir, '.contract-gate-complete')) || !existsSync(join(dir, ...crate.split('/'), 'Cargo.toml'))) {
     const staging = `${dir}.${String(process.pid)}.partial`;
     rmSync(staging, { recursive: true, force: true });
