@@ -46,18 +46,68 @@ const FLAG_BG_SET: u8 = 0x80;
 const INVALID: ErrorCode = ErrorCode::InvalidPackedCells;
 
 /// A validated `packed-bijou-cells/1` receipt, reduced to what the host presents.
+///
+/// The byte accessor returns a shared slice, even from a mutable owner.
+///
+/// ```compile_fail,E0594
+/// use geordi_bijou_wgpu_proof::PackedCells;
+/// fn overwrite(value: &mut PackedCells) {
+///     value.bytes()[0] = 0;
+/// }
+/// ```
+///
+/// Validated bytes cannot be overwritten through a public field.
+///
+/// ```compile_fail,E0616
+/// use geordi_bijou_wgpu_proof::PackedCells;
+/// fn overwrite(value: &mut PackedCells) {
+///     value.bytes[0] = 0;
+/// }
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PackedCells {
     /// Grid width in cells.
-    pub width_cells: u32,
+    pub(super) width_cells: u32,
     /// Grid height in cells.
-    pub height_cells: u32,
+    pub(super) height_cells: u32,
     /// Ten bytes per cell, row-major.
-    pub bytes: Vec<u8>,
+    pub(super) bytes: Vec<u8>,
     /// Graphemes that cells reference by index.
-    pub side_table: Vec<String>,
+    pub(super) side_table: Vec<String>,
     /// SHA-256 of the exact input file bytes.
-    pub input_receipt_sha256: String,
+    pub(super) input_receipt_sha256: String,
+}
+
+impl PackedCells {
+    /// Grid width in cells.
+    #[must_use]
+    pub const fn width_cells(&self) -> u32 {
+        self.width_cells
+    }
+
+    /// Grid height in cells.
+    #[must_use]
+    pub const fn height_cells(&self) -> u32 {
+        self.height_cells
+    }
+
+    /// Ten bytes per cell, row-major.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Graphemes that cells reference by index.
+    #[must_use]
+    pub fn side_table(&self) -> &[String] {
+        &self.side_table
+    }
+
+    /// SHA-256 of the exact input file bytes.
+    #[must_use]
+    pub fn input_receipt_sha256(&self) -> &str {
+        &self.input_receipt_sha256
+    }
 }
 
 /// Strictly parses the bytes of a `packed-bijou-cells/1` receipt file.
