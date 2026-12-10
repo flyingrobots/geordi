@@ -41,14 +41,27 @@ test('source scanner rejects a nested float declaration and identifies its locat
   const dir = mkdtempSync(join(tmpdir(), 'geordi-raster-source-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'nested'));
-  writeFileSync(join(dir, 'lib.rs'), 'pub type Coordinate = i32;\n');
+  writeFileSync(join(dir, 'lib.rs'), [
+    'pub const TABLE: [i32; 2] = [0x7f32, 0xff64];',
+    'fn field(t: ((i32, i32),)) -> i32 { t.0.1 }',
+    'pub const LABEL: &str = "f32"; // f64 is prose here',
+  ].join('\n'));
   const scan = () => spawnSync(process.execPath, [join(root, 'scripts/check-no-float.mjs'), dir], {
     encoding: 'utf8',
   });
   const clean = scan();
   assert.equal(clean.status, 0, clean.stderr);
-  for (const spelling of ['f32', 'f64']) {
-    writeFileSync(join(dir, 'nested', 'scalar.rs'), `// coordinates\npub type Scalar = ${spelling};\n`);
+  for (const declaration of [
+    'pub type Scalar = f32;',
+    'pub type Scalar = f64;',
+    'fn ordered() -> bool { let samples = [0.25, 1.0]; samples[0] < samples[1] }',
+    'fn range() { let _ = 0..0.5; }',
+    'const VALUE: _ = 1e-3;',
+    'const VALUE: _ = 1f32;',
+    'const VALUE: _ = 1_f64;',
+    'macro_rules! probe { () => { 2.5 } }',
+  ]) {
+    writeFileSync(join(dir, 'nested', 'scalar.rs'), `// coordinates\n${declaration}\n`);
     const rejected = scan();
     assert.equal(rejected.status, 1, rejected.stderr);
     assert.match(rejected.stderr, /nested[/\\]scalar\.rs:2:/);

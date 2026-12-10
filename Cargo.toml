@@ -8,6 +8,7 @@ members = [
   "crates/geordi-raster",
   "crates/geordi-renderer",
   "examples/native-render-everywhere",
+  "scripts/raster-token-check",
 ]
 resolver = "3"
 
