@@ -287,6 +287,7 @@ pub struct GeordiRenderError {
 
 #[derive(Debug)]
 enum GeordiRenderErrorSource {
+    UnsupportedNode { kind: String, id: String },
     BufferSize,
     Fill { fill: String, node_id: String },
     Integer { node_id: String, property: String },
@@ -295,6 +296,17 @@ enum GeordiRenderErrorSource {
 }
 
 impl GeordiRenderError {
+    /// Machine-readable refusal with the stable code, node kind, and scene node id.
+    #[must_use]
+    pub fn unsupported_node(&self) -> Option<(&'static str, &str, &str)> {
+        match &self.source {
+            GeordiRenderErrorSource::UnsupportedNode { kind, id } => {
+                Some(("GEORDI_RENDER_UNSUPPORTED_NODE", kind, id))
+            }
+            _ => None,
+        }
+    }
+
     const fn buffer_size() -> Self {
         Self {
             source: GeordiRenderErrorSource::BufferSize,
@@ -335,6 +347,12 @@ impl GeordiRenderError {
 impl Display for GeordiRenderError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match &self.source {
+            GeordiRenderErrorSource::UnsupportedNode { kind, id } => {
+                write!(
+                    formatter,
+                    "GEORDI_RENDER_UNSUPPORTED_NODE: unsupported {kind} node {id}"
+                )
+            }
             GeordiRenderErrorSource::BufferSize => {
                 formatter.write_str("Geordi render buffer size failed")
             }
@@ -362,7 +380,8 @@ impl Error for GeordiRenderError {
         match &self.source {
             GeordiRenderErrorSource::Profile(source) => Some(source),
             GeordiRenderErrorSource::Validation(source) => Some(source),
-            GeordiRenderErrorSource::BufferSize
+            GeordiRenderErrorSource::UnsupportedNode { .. }
+            | GeordiRenderErrorSource::BufferSize
             | GeordiRenderErrorSource::Fill { .. }
             | GeordiRenderErrorSource::Integer { .. } => None,
         }
@@ -613,14 +632,27 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
     validate_geordi_ir(ir).map_err(GeordiRenderError::validation)?;
     assert_native_runtime_profile(ir).map_err(GeordiRenderError::profile)?;
 
+    for node in &ir.nodes {
+        if node.kind != "Rect" {
+            return Err(GeordiRenderError {
+                source: GeordiRenderErrorSource::UnsupportedNode {
+                    kind: node.kind.clone(),
+                    id: node.id.clone(),
+                },
+            });
+        }
+    }
+
     let width = scene_dimension_to_usize(ir.scene.width)?;
     let height = scene_dimension_to_usize(ir.scene.height)?;
     let mut image = RenderedImage::new(width, height)?;
-
     for node in &ir.nodes {
-        let fill = parse_fill(&node.id, &node.props.fill)?;
         let rect = RenderRect::from_node(node)?;
-        draw_rect(&mut image, rect, fill)?;
+        let props = node
+            .props
+            .as_ref()
+            .ok_or_else(|| GeordiRenderError::integer(&node.id, "props"))?;
+        draw_rect(&mut image, rect, parse_fill(&node.id, &props.fill)?)?;
     }
 
     Ok(image)
@@ -704,11 +736,15 @@ const CUBIC_FLATTENING_STEPS: u32 = 24;
 
 impl RenderRect {
     fn from_node(node: &geordi_ir::GeordiNode) -> Result<Self, GeordiRenderError> {
+        let props = node
+            .props
+            .as_ref()
+            .ok_or_else(|| GeordiRenderError::integer(&node.id, "props"))?;
         Ok(Self {
-            height: positive_dimension_to_usize(&node.id, "height", node.props.height)?,
-            width: positive_dimension_to_usize(&node.id, "width", node.props.width)?,
-            x: coordinate_to_i64(&node.id, "x", node.props.x)?,
-            y: coordinate_to_i64(&node.id, "y", node.props.y)?,
+            height: positive_dimension_to_usize(&node.id, "height", props.height)?,
+            width: positive_dimension_to_usize(&node.id, "width", props.width)?,
+            x: coordinate_to_i64(&node.id, "x", props.x)?,
+            y: coordinate_to_i64(&node.id, "y", props.y)?,
         })
     }
 }
@@ -1535,6 +1571,17 @@ mod tests {
             Ok(()) => None,
             Err(error) => Some(error.requirement().to_owned()),
         }
+    }
+
+    #[test]
+    fn unsupported_composite_mesh_reports_node_id() -> Result<(), GeordiRendererTestError> {
+        let mut ir = load_geordi_ir(fixture_path("composite/scene.geordi.json"))?;
+        ir.nodes.retain(|node| node.kind != "Text");
+        ir.scene.width = 0.5;
+        let result = render_geordi_to_image(&ir);
+        assert!(result.is_err_and(|err| err.unsupported_node()
+            == Some(("GEORDI_RENDER_UNSUPPORTED_NODE", "Mesh3D", "mesh"))));
+        Ok(())
     }
 
     fn fixture_path(path: &str) -> PathBuf {
