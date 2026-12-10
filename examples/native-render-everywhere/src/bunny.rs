@@ -832,7 +832,7 @@ pub fn open_bunny_window(asset_dir: &Path) -> Result<(), NativeBunnyError> {
             .map_err(NativeBunnyWindowError::window)?;
     }
 
-    Ok(())
+    std::process::exit(0);
 }
 
 fn load_bunny_fixture_manifest(path: &Path) -> Result<BunnyMeshFixtureManifest, NativeBunnyError> {
