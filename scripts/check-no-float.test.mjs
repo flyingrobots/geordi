@@ -67,3 +67,31 @@ test('source scanner rejects a nested float declaration and identifies its locat
     assert.match(rejected.stderr, /nested[/\\]scalar\.rs:2:/);
   }
 });
+
+test('compiled local type gate rejects target-specific inferred method returns', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'geordi-raster-inference-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'src'));
+  const manifest = join(dir, 'Cargo.toml');
+  writeFileSync(manifest, '[package]\nname="inference-probe"\nversion="0.0.0"\nedition="2024"\n');
+  const lib = join(dir, 'src/lib.rs');
+  const compare = 'pub fn ticks(value: core::time::Duration) -> u64 { value.as_secs() }';
+  writeFileSync(lib, '#![no_std]\n' + compare);
+  const lock = spawnSync('cargo', ['generate-lockfile', '--offline', '--manifest-path', manifest], { cwd: root });
+  assert.equal(lock.status, 0, lock.stderr.toString());
+  const inspect = () => spawnSync(process.execPath, [join(root, 'scripts/check-raster-mir.mjs'), manifest], {
+    encoding: 'utf8',
+  });
+  const clean = inspect();
+  assert.equal(clean.status, 0, clean.stderr);
+  const inferred = compare.replace('as_secs()', 'as_secs_f64().to_bits()');
+  writeFileSync(lib, [
+    '#![no_std]',
+    '#[cfg(not(target_arch="wasm32"))]', inferred.replace('ticks(', 'host_ticks('),
+    '#[cfg(target_arch="wasm32")]', inferred.replace('ticks(', 'wasm_ticks('),
+  ].join('\n'));
+  const rejected = inspect();
+  assert.equal(rejected.status, 1, rejected.stderr);
+  assert.match(rejected.stderr, /host: fn host_ticks.*float-typed local/);
+  assert.match(rejected.stderr, /wasm32-unknown-unknown: fn wasm_ticks.*float-typed local/);
+});
