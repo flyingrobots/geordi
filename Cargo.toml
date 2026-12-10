@@ -5,6 +5,7 @@ members = [
   "crates/geordi-contract-api",
   "crates/geordi-ir",
   "crates/geordi-mesh",
+  "crates/geordi-raster",
   "crates/geordi-renderer",
   "examples/native-render-everywhere",
 ]
