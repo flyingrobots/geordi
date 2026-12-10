@@ -2763,6 +2763,7 @@ fn open_fixture_window(loaded: &LoadedFixture) -> Result<(), NativeWindowError> 
         WindowOptions::default(),
     )
     .map_err(NativeWindowError::window)?;
+    window.set_target_fps(60);
 
     while window.is_open() && !window.is_key_down(Key::Escape) {
         window
@@ -2770,7 +2771,7 @@ fn open_fixture_window(loaded: &LoadedFixture) -> Result<(), NativeWindowError> 
             .map_err(NativeWindowError::window)?;
     }
 
-    Ok(())
+    std::process::exit(0);
 }
 
 fn open_demo_window() -> Result<(), NativeAppError> {
@@ -2813,7 +2814,7 @@ fn open_demo_window() -> Result<(), NativeAppError> {
             .map_err(NativeWindowError::window)?;
     }
 
-    Ok(())
+    std::process::exit(0);
 }
 
 fn minifb_buffer(image: &RenderedImage) -> Result<Vec<u32>, NativeWindowError> {
