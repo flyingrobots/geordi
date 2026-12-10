@@ -527,6 +527,12 @@ class Reader {
     this.installRoot = installRoot;
     this.rootSymbol = null;
     this.references = new Map();
+    // The pinned compiler's type-node builder reports the resolved symbols it emits,
+    // including module queries nested inside generics, tuples and object types.
+    this.symbolTracker = { trackSymbol: (symbol) => {
+      this.recordReference(symbol);
+      return false; // No serialization diagnostic.
+    } };
     const flags = ts.NodeBuilderFlags;
     this.nodeFlags = flags.NoTruncation | flags.UseAliasDefinedOutsideCurrentScope | flags.WriteTypeArgumentsOfSignature | flags.IgnoreErrors;
     this.printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
@@ -544,20 +550,12 @@ class Reader {
    */
   typeText(type, extraFlags = 0) {
     const { ts } = this;
-    const node = this.checker.typeToTypeNode(type, undefined, this.nodeFlags | extraFlags);
+    const node = this.checker.typeToTypeNode(type, undefined, this.nodeFlags | extraFlags, undefined, this.symbolTracker);
     if (node === undefined) {
       return this.text(this.checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation));
     }
     const sortUnions = (context) => {
       const visit = (child) => {
-        if (ts.isTypeReferenceNode(child) || ts.isTypeQueryNode(child) || ts.isImportTypeNode(child)) {
-          // The compiler attaches the resolved symbol to identifiers it synthesizes for
-          // typeToTypeNode, including identifiers nested inside generic arguments.
-          const name = child.typeName ?? child.exprName ?? child.qualifier;
-          const identifier = name && ts.isQualifiedName(name) ? name.right : name;
-          const symbol = identifier?.symbol ?? (child === node ? type.symbol : undefined);
-          this.recordReference(symbol);
-        }
         const visited = ts.visitEachChild(child, visit, context);
         if (ts.isUnionTypeNode(visited)) {
           const members = visited.types.map((member) => ({ member, text: this.print(member) })).sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));

@@ -715,3 +715,18 @@ test('rest overload arity preserves required leading parameters and tuple bounds
   check('...args: [] | [string, number]', 'only: string', 'additive');
   check('value: void, ...rest: number[]', '', 'unknown');
 });
+
+test('nested import-type queries compare the selected module members at any depth', () => {
+  const tree = (returns, parameter) => apiTree(`export declare function factory(): ${returns};`, {
+    'packages/api/src/assets.ts': `export declare function create(value: ${parameter}): string; export declare class Scale { constructor(value: ${parameter}); }`,
+  });
+  for (const returns of ['Promise<typeof import("./assets.js")>', 'Promise<{ modules: readonly [typeof import("./assets.js") | undefined] }>']) {
+    const run = compare(tree(returns, 'number'), tree(returns, 'string'));
+    assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+    assert.ok(run.differences.some((change) => change.item.startsWith('signature factory ->') && change.item.endsWith('.create') && change.classification === 'breaking'));
+  }
+  const qualified = 'Promise<typeof import("./assets.js").Scale>';
+  const run = compare(tree(qualified, 'number'), tree(qualified, 'string'));
+  assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+  assert.ok(run.differences.some((change) => change.item.startsWith('constructor factory ->') && change.item.includes('Scale') && change.classification === 'breaking'));
+});
