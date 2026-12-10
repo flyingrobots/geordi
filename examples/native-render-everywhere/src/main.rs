@@ -191,6 +191,16 @@ impl NativeArgs {
                 mode: NativeMode::StrictTextSmoke,
                 strict_text_evidence_path: None,
             }),
+            [flag, fixture_dir]
+                if flag == OsStr::new("--composite") && !is_flag_like(fixture_dir) =>
+            {
+                Ok(Self {
+                    fixture_dir: PathBuf::from(fixture_dir),
+                    frame_index: 0,
+                    mode: NativeMode::Window,
+                    strict_text_evidence_path: None,
+                })
+            }
             [flag] if flag == OsStr::new("--demo") => Ok(Self {
                 fixture_dir: PathBuf::new(),
                 frame_index: 0,
@@ -819,13 +829,18 @@ impl From<NativeWindowError> for NativeAppError {
     }
 }
 
-#[derive(Debug)]
 struct NativeArgsError;
+
+impl std::fmt::Debug for NativeArgsError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(self, formatter)
+    }
+}
 
 impl Display for NativeArgsError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(
-            "Usage: native-render-everywhere [--demo|--check|--smoke|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
+            "Usage: native-render-everywhere [--demo|--composite|--check|--smoke|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
         )
     }
 }
@@ -3858,6 +3873,17 @@ mod tests {
         assert_eq!(
             args.fixture_dir,
             PathBuf::from("fixtures/render-everywhere/hello-panel")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn composite_window_requires_a_fixture_path() -> Result<(), NativeAppError> {
+        let args = NativeArgs::parse(["native", "--composite", "mixed"].map(OsString::from))?;
+        assert_eq!(args.mode, NativeMode::Window);
+        assert_eq!(args.fixture_dir, PathBuf::from("mixed"));
+        assert!(
+            NativeArgs::parse(["native", "--composite", "--smoke"].map(OsString::from)).is_err()
         );
         Ok(())
     }
