@@ -41,6 +41,7 @@ that exists on `main`.
 
 ## Current design
 
+- [Bunny render law and canonical profile conformance](./design/2026-11-render-law.md) (accepted 2026-12-10)
 - [Fixed-point numeric profile and ray-traced scene profile](./design/2026-11-fixed-point-and-ray-traced-scene-profiles.md)
   (accepted; the first Rust slice, without a renderer, is described in
   [`ray-traced-scene-profile.md`](./ray-traced-scene-profile.md))

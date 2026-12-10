@@ -19,6 +19,11 @@ its dependency graph in
 [SVG](./2026-07-profunctor-page-target-proof-dag.svg). The strict positioned
 glyph-run map below is complete and retained as historical execution evidence.
 
+## Accepted decision: Bunny render law
+
+[Decision D1](./2026-11-render-law.md#decision) gives Bunny authority over rendering semantics.
+Independent implementations may claim the same profile when they produce identical canonical output.
+
 ## Proposed Design: Bijou Surface GPU ABI (`bijou-surface-gpu/1`)
 
 [`2026-11-bijou-surface-gpu-abi.md`](./2026-11-bijou-surface-gpu-abi.md)
