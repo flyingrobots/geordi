@@ -730,3 +730,18 @@ test('nested import-type queries compare the selected module members at any dept
   assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
   assert.ok(run.differences.some((change) => change.item.startsWith('constructor factory ->') && change.item.includes('Scale') && change.classification === 'breaking'));
 });
+
+test('reachable inherited setters use the instantiated write type', () => {
+  const tree = (arg, nested) => apiTree(`interface Sink<T> { get value(): string; set value(input: T); }
+    interface Wrapped<U> extends Sink<{ values: U[] }> {}
+    interface Options extends ${nested ? 'Wrapped' : 'Sink'}<${arg}> {}
+    export declare function factory(): Options;`);
+  for (const nested of [false, true]) {
+    const run = compare(tree('number', nested), tree('string', nested));
+    assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+    const change = run.differences.find((item) => item.item.includes('factory ->') && item.item.endsWith('.value'));
+    assert.equal(change?.classification, 'breaking');
+    assert.match(change.before, /set: .*number/u);
+    assert.match(change.after, /set: .*string/u);
+  }
+});

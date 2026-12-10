@@ -537,6 +537,10 @@ class Reader {
     this.nodeFlags = flags.NoTruncation | flags.UseAliasDefinedOutsideCurrentScope | flags.WriteTypeArgumentsOfSignature | flags.IgnoreErrors;
     this.printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
     this.scratch = ts.createSourceFile('contract-gate-print.ts', '', ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+    // The pinned checker uses a literal element-access assignment as a write location
+    // for the supplied symbol, applying its mapper to inherited generic setters.
+    const writeProbe = ts.createSourceFile('write.ts', 'obj["key"] = 0;', ts.ScriptTarget.Latest, true);
+    this.writeLocation = writeProbe.statements[0].expression.left.argumentExpression;
   }
 
   print(node) {
@@ -724,8 +728,7 @@ class Reader {
       const memberType = checker.getTypeOfSymbol(property);
       const calls = method ? this.signatures(checker.getNonNullableType(memberType), ts.SignatureKind.Call) : [];
       const setter = property.declarations?.find((node) => ts.isSetAccessorDeclaration(node));
-      const writeParameter = setter?.parameters.at(-1);
-      const writeType = writeParameter === undefined ? '' : `; set: ${this.type(checker.getTypeAtLocation(writeParameter))}`;
+      const writeType = setter === undefined ? '' : `; set: ${this.type(checker.getTypeOfSymbolAtLocation(property, this.writeLocation))}`;
       const body = method ? calls.map((call) => call.text).join('; ') : this.type(memberType) + writeType;
       const header = `${protectedMember ? 'protected ' : ''}${abstract ? 'abstract ' : ''}${readonly ? 'readonly ' : ''}${method ? 'method ' : ''}${name}${optional ? '?' : ''}`;
       const text = `${header}: ${body}`;
