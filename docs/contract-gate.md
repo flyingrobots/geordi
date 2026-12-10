@@ -143,7 +143,8 @@ A package's entry points are the subpaths of its `package.json` `exports`, or `.
 `main` when it has no `exports`. An entry point whose `types` (or, without one, its JavaScript
 target) is a file under the package's `outDir` maps back to the source under its `rootDir`, read
 from the package's own `tsconfig.json`: `./dist/node.d.ts` is `src/node.ts`. Any other entry point,
-such as `./shaders/*` or a JSON file, is recorded by its target string. An entry point that names
+such as `./shaders/*` or a JSON file, is recorded by its target string. For a conditional
+asset entry, the gate compares the selected file for each condition set. An entry point that names
 a declaration file with no source fails the snapshot. The gate compares the runtime availability
 of each subpath separately, including conditional exports and their default fallbacks. If conditions
 name distinct declaration files, their public exports are compared under the condition names.
@@ -190,7 +191,8 @@ For each export of an entry point, the gate compares:
   compiler whether the value can be used, through a probe file beside the entry source;
 - the ordered overloads of functions, methods (including optional ones) and constructors, and
   whether a constructor is public, protected or private;
-- the type parameters of an interface, class or type alias;
+- the type parameters of functions, interfaces, classes and type aliases, including the `const`
+  inference modifier and explicit `in` and `out` variance annotations;
 - the members of an interface, a class (instance and static, inherited ones included) or an
   object type alias: name, optional, `readonly`, `protected`, method or property, and type.
   Private members are skipped. A setter's accepted type is compared separately from the read type;

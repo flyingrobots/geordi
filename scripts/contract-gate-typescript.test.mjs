@@ -627,3 +627,50 @@ test('an overlapping overload can change existing calls while a disjoint overloa
   assert.equal(compatible.status, 0, stringifyJson(compatible.differences));
   assert.equal(differenceOf(compatible, 'signature hashString')?.classification, 'additive');
 });
+
+test('generic inference and variance modifiers are part of public declarations', () => {
+  const capture = (modifier) => apiTree(`export declare function capture<${modifier}T extends readonly string[]>(xs: T): T;`);
+  const run = compare(capture('const '), capture(''));
+  assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+  const change = differenceOf(run, 'signature capture');
+  assert.equal(change?.classification, 'breaking');
+  assert.match(change.before, /<const T/u);
+  for (const [source, item] of [
+    ['export declare class Box<MODT> { value: T }', 'type-parameters Box'],
+    ['export interface Box { capture<MODT>(value: T): T }', 'member Box.capture'],
+  ]) {
+    const changed = differenceOf(compare(apiTree(source.replace('MOD', 'const ')), apiTree(source.replace('MOD', ''))), item);
+    assert.equal(changed?.classification, 'breaking');
+    assert.match(changed.before, /<const T/u);
+  }
+  for (const declaration of ['interface Box<MODT> { readonly value: T }', 'type Box<MODT> = { readonly value: T }']) {
+    const tree = (modifiers) => apiTree('export ' + declaration.replace('MOD', modifiers));
+    const changed = differenceOf(compare(tree('out '), tree('in out ')), 'type-parameters Box');
+    assert.equal(changed?.classification, 'breaking');
+    assert.equal(changed.before, '<out T>');
+    assert.equal(changed.after, '<in out T>');
+  }
+});
+
+test('conditional asset exports track the file selected for each environment', () => {
+  const tree = (asset) => apiTree(API_INDEX, { 'packages/api/package.json': {
+    ...apiTree()['packages/api/package.json'],
+    exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' }, './assets/*': asset },
+  } });
+  const v1 = './v1/*';
+  const v2 = './v2/*';
+  const assertChanged = (before, after) => {
+    const run = compare(tree(before), tree(after));
+    assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+    const change = differenceOf(run, 'entry ./assets/*');
+    assert.equal(change?.classification, 'unknown');
+    assert.equal(change.treatedAs, 'breaking');
+    return change;
+  };
+  const fallback = (target) => ({ node: './node/*', default: target });
+  const changed = assertChanged(fallback(v1), fallback(v2));
+  assert.equal(changed.before, v1);
+  assert.equal(changed.after, v2);
+  assertChanged({ node: v1, import: v2 }, { import: v2, node: v1 });
+  assert.deepEqual(compare(tree([v1, v1]), tree([v1, v2])).differences, [], 'unreachable fallback retains the selected file');
+});

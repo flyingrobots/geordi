@@ -366,9 +366,17 @@ function* branchSelections(before, after) {
 function diffRuntimeBranches(item, before, after, out) {
   if (jsonEqual(before, after)) return;
   const reported = new Set();
+  const retargeted = new Set();
   for (const { old, current, environment } of branchSelections(before, after)) {
     const oldAccess = old?.available ?? false;
     const newAccess = current?.available ?? false;
+    if (oldAccess && newAccess && (old.asset || current.asset) && old.target !== current.target) {
+      const pair = canonicalJson([old.target, current.target]);
+      if (!retargeted.has(pair)) {
+        retargeted.add(pair);
+        out.push(tsDifference(item, 'changed', 'unknown', `runtime conditions ${environment} select a different asset file`, old.target, current.target));
+      }
+    }
     if (oldAccess === newAccess || reported.has(newAccess)) continue;
     const description = (accessible) => `${environment}: ${accessible ? 'available' : 'unavailable'}`;
     out.push(tsDifference(item, 'changed', newAccess ? 'additive' : 'breaking', `runtime resolution ${newAccess ? 'became available' : 'was lost'} for export conditions: ${environment}`, description(oldAccess), description(newAccess)));
@@ -402,7 +410,7 @@ function diffEntries(base, head, out) {
     } else {
       diffRuntimeBranches(item, b.branches, a.branches, out);
       diffDeclarationSelections(subpath, b.declarations, a.declarations, out);
-      if (b.target !== a.target) {
+      if (b.typescript !== a.typescript) {
         out.push(tsDifference(item, 'changed', 'unknown', 'a package.json export now names a different kind of target or file; what it serves may have changed', b.target, a.target));
       }
     }

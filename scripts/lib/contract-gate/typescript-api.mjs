@@ -137,7 +137,23 @@ function exportBranches(value, types, conditions = [], explicit = false) {
 }
 
 function runtimeBranches(value) {
-  return exportBranches(value, false).map(({ conditions, target }) => ({ conditions, available: target !== null }));
+  return exportBranches(value, false).map(({ conditions, target }) => ({ conditions, target, available: target !== null }));
+}
+
+/** A JS entry with declarations is compared by its TypeScript API. Other runtime files
+ * are compared by the file actually selected under the same active conditions. */
+function assetBranches(runtime, declarations) {
+  const choices = [...declarations, { conditions: [], typescript: false }];
+  return runtime.flatMap((branch) => {
+    if (!branch.available || !/\.[cm]?js$/u.test(branch.target)) {
+      return [{ ...branch, asset: branch.available }];
+    }
+    return choices.map((declaration) => ({
+      ...branch,
+      conditions: [...branch.conditions, ...declaration.conditions],
+      asset: !declaration.typescript,
+    }));
+  });
 }
 
 function exportTargets(value) {
@@ -583,7 +599,12 @@ class Reader {
     const each = parameters.map((parameter) => {
       const constraint = parameter.getConstraint();
       const fallback = parameter.getDefault();
-      return `${parameter.symbol.name}${constraint === undefined ? '' : ` extends ${this.type(constraint)}`}${fallback === undefined ? '' : ` = ${this.type(fallback)}`}`;
+      const declarations = parameter.symbol.declarations ?? [];
+      const modifiers = declarations.flatMap((node) => this.ts.isTypeParameterDeclaration(node)
+        ? (this.ts.getModifiers(node) ?? []).map((modifier) => this.ts.tokenToString(modifier.kind))
+        : []);
+      const prefix = [...new Set(modifiers)].sort().map((modifier) => `${modifier} `).join('');
+      return `${prefix}${parameter.symbol.name}${constraint === undefined ? '' : ` extends ${this.type(constraint)}`}${fallback === undefined ? '' : ` = ${this.type(fallback)}`}`;
     });
     return `<${each.join(', ')}>`;
   }
@@ -893,7 +914,8 @@ function packageApi(ts, tree, pkg, packages, installRoot) {
   for (const [subpath, targets] of entryPoints(pkg.manifest)) {
     const declarations = [];
     const variants = targets.variants.length > 0 ? targets.variants : [{ conditions: [], target: targets.types ?? targets.runtime, explicit: targets.types !== null }];
-    entries.set(subpath, { typescript: false, target: targets.runtime ?? 'null', branches: targets.branches, declarations });
+    const entry = { typescript: false, target: targets.runtime ?? 'null', branches: [], declarations };
+    entries.set(subpath, entry);
     for (const { conditions, target, explicit } of variants) {
       const label = conditions.length === 0 ? subpath : `${subpath} [${conditions.join(', ')}]`;
       const choice = { conditions, label, exports: null };
@@ -917,11 +939,14 @@ function packageApi(ts, tree, pkg, packages, installRoot) {
           [pkg.dir],
         );
       }
-      entries.set(subpath, { typescript: true, target: 'typescript', branches: targets.branches, declarations });
+      choice.typescript = true;
+      entry.typescript = true;
+      entry.target = 'typescript';
       const list = jobs.get(config.path) ?? { config, entries: [] };
       list.entries.push({ subpath: label, source, absolute, choice });
       jobs.set(config.path, list);
     }
+    entry.branches = assetBranches(targets.branches, declarations);
   }
   const exports = new Map();
   for (const { config, entries: jobEntries } of [...jobs.values()].sort((a, b) => (a.config.path < b.config.path ? -1 : 1))) {
