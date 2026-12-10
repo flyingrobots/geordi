@@ -20,6 +20,43 @@
   is "A directional light's value is irradiance." The identifier stays `geordi-ray-traced-scene/1`
   because that artifact is not yet frozen: no released consumer exists. (flyingrobots/geordi#161)
 
+### Added
+
+- Issue templates: the shared `issue-dag/2` templates (feature, bug, decision, research,
+  investigation, spike, task) in `.github/ISSUE_TEMPLATE/`, so a new issue starts with the
+  frontmatter Taskalisk compiles and the nine sections (flyingrobots/geordi#221).
+- **Contract gate** (`scripts/contract-gate.mjs`, `pnpm contracts:check`, `contracts/`,
+  `crates/geordi-contract-api`, `docs/contract-gate.md`). CI now compares each pull request's public
+  contracts with those of its merge base. It computes each surface from source on both trees with
+  the same code, so editing a pin or a fixture in the same pull request cannot make a change pass.
+  The surfaces are:
+  - the JSON Schema;
+  - the canonical example hashes, each computed by its own tree's encoder;
+  - the diagnostic codes, from `docs/ERROR_CODES.md` and from the source, which must agree;
+  - the public Rust items, parsed with `syn`, because rustdoc JSON needs a nightly compiler.
+
+  Any change to a `draft` contract needs a change record in `contracts/changes/`. A breaking change
+  to a `frozen` one needs a version raise. The gate fails closed. Its output is JSON Lines with
+  schemas in `schemas/geordi-contract-gate/`, and it is replayed against flyingrobots/geordi#212 in
+  `scripts/contract-gate-replay-212.test.mjs`. The registry records every contract as `draft`,
+  because no contract is documented as frozen. Not covered yet: TypeScript APIs, and the contracts
+  listed as `ungated`. The change record for flyingrobots/geordi#212 is retroactive.
+  (flyingrobots/geordi#217)
+- **JSON Schema for `geordi-ray-traced-scene/1`** (`schemas/geordi-ray-traced-scene/1/scene.schema.json`).
+  Every positive fixture validates against it and every shape-stage failure fixture does not. It
+  is not the whole validator: `docs/ray-traced-scene-profile.md` lists the rules it cannot express.
+  (flyingrobots/geordi#217)
+- **Nondeterminism ban for the canonical paths** (`scripts/ban-nondeterminism.mjs`,
+  `scripts/eslint-plugin-nondeterminism.mjs`, `.ban-nondeterminism-allowlist`, `.githooks/pre-push`,
+  `docs/nondeterminism-rules.md`). Echo's rule IDs and allowlist format, scanning `crates/geordi-ir`
+  and `crates/geordi-renderer` and the canonical TypeScript packages for wall-clock time, unseeded
+  randomness, unordered iteration, floating-point sentinels and operations, environment, filesystem
+  and process access. `host-locale` is Geordi's own rule. Waivers are inline comments with a reason,
+  or rule-scoped allowlist rows. Runs in `pnpm lint`, in CI as `pnpm check:determinism` and in the
+  tracked pre-push hook. Behaviour-preserving: `geordi-renderer` keys its glyph evidence in a
+  `BTreeMap`, `geordi-ir` squares a magnitude with a multiplication, and `segmentGraphemes` passes the
+  locale `en` instead of the host default; no digest changed. (flyingrobots/geordi#162)
+
 ### Changed
 
 - **`@flyingrobots/geordi-compiler-core`** (`src/compile/artifactBuilder.ts`): `compile()` now builds the IR,
@@ -29,6 +66,37 @@
   Behaviour-preserving: every artifact byte and every receipt digest is unchanged (flyingrobots/geordi#3)
 
 ### Bug Fixes
+
+- Contract gate: a base tree read from git kept none of its encoder crate, so the gate failed
+  with `GEORDI_E_CONTRACT_GATE_INTERNAL` whenever the base's crate differed from the head's
+  (any pull request changing `crates/geordi-ir`), and in any fresh checkout run with
+  `--base <ref> --head <ref>`. The copy skipped every path with a `target` component, and a
+  git base is extracted under `target/`. It now skips build output inside the crate only, and
+  rebuilds a cached copy that has no manifest (flyingrobots/geordi#225).
+- **Ray-traced scene profile follow-ups** (flyingrobots/geordi#167; `geordi-ir`,
+  `examples/native-render-everywhere`, `docs/ray-traced-scene-profile.md`,
+  `docs/design/2026-11-fixed-point-and-ray-traced-scene-profiles.md`). No canonical byte changed and no
+  pinned digest changed; `geordi-ray-traced-scene/1` stays not yet frozen.
+  - An integer token above `2^64 - 1` (or below `-2^63`), such as a `seed` of `18446744073709551616`, is now
+    reported as `GEORDI_E_RT_NUMBER_OUT_OF_RANGE` with its JSON path. It was
+    `GEORDI_E_RT_NUMBER_NOT_INTEGER` because `serde_json` reads such a token as a float. Fractions,
+    exponents and `-0` are still `GEORDI_E_RT_NUMBER_NOT_INTEGER`. New fixture
+    `failures/number-above-u64.rt-scene.geordi.json`.
+  - Decision 8 of the design record said all five render identities are checked by form only. The code and
+    the profile page require exact strings for the integrator, reconstruction and output identities; the
+    record is corrected, not the code.
+  - The profile page now specifies canonical JSON byte for byte (UTF-8 written raw, the escapes used,
+    number form, key order, separators, empty containers, final newline), says it equals Python's
+    `json.dumps(..., sort_keys=True, indent=2, ensure_ascii=False) + "\n"` (not the default
+    `ensure_ascii=True`),
+    and states which differences between equivalent scenes change `sceneHash`. A test pins a non-ASCII
+    digest computed with Python.
+  - Seven validator mutations that no test caught now fail a named test: dropping the `instance.affine3` or
+    `mesh.triangle` used-feature requirement, allowing duplicate light, instance or mesh ids, removing the
+    receipt's asset-layout check, and removing its seed-range check.
+  - The native demo's manifest validation refuses a vertical field of view of `pi` or more
+    (`$.projection.verticalFovRadians`). Before, only values in `[pi, 2 pi)` were refused, by the fixed-point
+    projection; `7.0` and `2 pi + 0.5` were accepted, the latter drawing exactly like `0.5`.
 
 - **`@flyingrobots/geordi-bijou-gpu`**: the package now ships the procedural glyph table, so the Canvas 2D
   presenter works from the packed package alone. `createCanvas2DSurfacePresenter({ canvas, atlas })`
@@ -471,6 +539,23 @@
   and `60`.
 
 ### Documentation
+
+- **Shared DTO generation is blocked on Wesley**
+  (`docs/design/2026-05-wesley-common-type-generation.md`). A prerequisite check for
+  flyingrobots/geordi#69 found that Geordi has no Wesley dependency and that Wesley
+  `v0.3.0-alpha.4` cannot emit the font-pack manifest DTOs as a drop-in: the generated Rust
+  accepts unknown fields and a negative `weight`, and has no `u32`. The design record now lists
+  each gap and, where one exists, the Wesley issue that tracks it. No code changed.
+- **Mesh PLY parsing: one parser per profile** (`docs/design/2026-11-fixed-point-and-ray-traced-scene-profiles.md`,
+  `docs/render-everywhere.md`, `crates/geordi-mesh`). No parser was swapped. Geordi keeps
+  `parse_ascii_ply_triangle_mesh` for the binary64 profile `geordi-ascii-ply-triangle-mesh/1`, and
+  `bunny-codec`'s ASCII reader is reserved for a Q32.32 layout with its own identity. Measured at
+  Bunny `36da048`: the reader reads the bunny asset with the same counts and faces, but its Q32.32
+  coordinates, converted to `f64`, differ from all 5667 of the profile's `f64` coordinates, which
+  would break the pinned bounds. The new test
+  `rounds_bunny_coordinates_to_the_q32_32_values_bunny_codec_reads` pins a digest showing that the
+  profile's values, rounded to Q32.32 (ties to even), equal the reader's. No behaviour changed.
+  (flyingrobots/geordi#155)
 
 - Add the accepted design for a fixed-point numeric profile (`geordi-fixed-q32.32/1`) and a
   ray-traced 3D scene profile (`geordi-ray-traced-scene/1`) for the lumen ray tracer, with the
