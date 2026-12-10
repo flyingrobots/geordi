@@ -46,6 +46,15 @@ const FLAG_BG_SET: u8 = 0x80;
 const INVALID: ErrorCode = ErrorCode::InvalidPackedCells;
 
 /// A validated `packed-bijou-cells/1` receipt, reduced to what the host presents.
+///
+/// Validated bytes cannot be overwritten through a public field.
+///
+/// ```compile_fail,E0616
+/// use geordi_bijou_wgpu_proof::PackedCells;
+/// fn overwrite(value: &mut PackedCells) {
+///     value.bytes[0] = 0;
+/// }
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PackedCells {
     /// Grid width in cells.

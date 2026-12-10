@@ -58,6 +58,15 @@ pub struct GlyphSlot {
 }
 
 /// A validated glyph pack.
+///
+/// Validated bytes cannot be overwritten through a public field.
+///
+/// ```compile_fail,E0616
+/// use geordi_bijou_wgpu_proof::GlyphPack;
+/// fn overwrite(value: &mut GlyphPack) {
+///     value.rgba[0] = 0;
+/// }
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GlyphPack {
     /// Cell width in physical pixels.
