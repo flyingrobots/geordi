@@ -745,3 +745,28 @@ test('reachable inherited setters use the instantiated write type', () => {
     assert.match(change.after, /set: .*string/u);
   }
 });
+
+test('inherited getter and setter visibility is independent of declaration order', () => {
+  const tree = (read, write, reverse) => {
+    const declarations = [read && `${read} get value(): string;`, write && `${write} set value(input: number);`].filter(Boolean);
+    if (reverse) declarations.reverse();
+    return apiTree(`declare class Base { ${declarations.join(' ')} } declare class Options extends Base {} export declare function factory(): Options;`);
+  };
+  for (const [before, after] of [
+    [['public', 'public'], ['public', 'private']],
+    [['public', 'protected'], ['public', 'private']],
+    [['protected', 'private'], ['private', 'private']],
+    [['public', 'protected'], ['protected', 'protected']],
+    [['protected', null], ['private', null]],
+    [[null, 'protected'], [null, 'private']],
+  ]) {
+    for (const reverse of [false, true]) {
+      const run = compare(tree(...before, reverse), tree(...after, reverse));
+      assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING'], stringifyJson({ before, after, reverse }));
+      assert.ok(run.differences.some((change) => change.item.includes('factory ->') && change.item.endsWith('.value') && change.classification === 'breaking'));
+    }
+  }
+  for (const pair of [['public', 'private'], ['protected', 'protected']]) {
+    assert.deepEqual(compare(tree(...pair, false), tree(...pair, true)).differences, []);
+  }
+});

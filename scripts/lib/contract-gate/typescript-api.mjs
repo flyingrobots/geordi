@@ -712,8 +712,11 @@ class Reader {
         continue;
       }
       const declaration = property.valueDeclaration ?? property.declarations?.[0];
-      const modifiers = declaration === undefined ? 0 : ts.getCombinedModifierFlags(declaration);
-      if ((modifiers & ts.ModifierFlags.Private) !== 0 || (declaration !== undefined && declaration.name !== undefined && ts.isPrivateIdentifier(declaration.name))) {
+      const modifiers = ts.getDeclarationModifierFlagsFromSymbol(property);
+      const writeModifiers = ts.getDeclarationModifierFlagsFromSymbol(property, true);
+      const privateRead = (modifiers & ts.ModifierFlags.Private) !== 0;
+      const privateWrite = (writeModifiers & ts.ModifierFlags.Private) !== 0;
+      if ((privateRead && privateWrite) || (declaration !== undefined && declaration.name !== undefined && ts.isPrivateIdentifier(declaration.name))) {
         continue;
       }
       const flags = property.flags;
@@ -728,8 +731,12 @@ class Reader {
       const memberType = checker.getTypeOfSymbol(property);
       const calls = method ? this.signatures(checker.getNonNullableType(memberType), ts.SignatureKind.Call) : [];
       const setter = property.declarations?.find((node) => ts.isSetAccessorDeclaration(node));
-      const writeType = setter === undefined ? '' : `; set: ${this.type(checker.getTypeOfSymbolAtLocation(property, this.writeLocation))}`;
-      const body = method ? calls.map((call) => call.text).join('; ') : this.type(memberType) + writeType;
+      let writeType = '';
+      if (setter !== undefined) {
+        const visibility = (writeModifiers & ts.ModifierFlags.Protected) !== 0 ? 'protected ' : '';
+        writeType = privateWrite ? '; private set' : `; ${visibility}set: ${this.type(checker.getTypeOfSymbolAtLocation(property, this.writeLocation))}`;
+      }
+      const body = method ? calls.map((call) => call.text).join('; ') : (privateRead ? 'private get' : this.type(memberType)) + writeType;
       const header = `${protectedMember ? 'protected ' : ''}${abstract ? 'abstract ' : ''}${readonly ? 'readonly ' : ''}${method ? 'method ' : ''}${name}${optional ? '?' : ''}`;
       const text = `${header}: ${body}`;
       members.set(name, { optional, readonly, method, abstract, owner, text, header, calls });
