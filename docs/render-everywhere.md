@@ -607,7 +607,7 @@ CI: fixture validation → browser smoke → native smoke → final drift audit
 
 ### Native composite stroke text
 
-A composite `Text` node can select the built-in `geordi-stroke` face. The native renderer
+A scene declaring `text.stroke/1` can use a composite `Text` node to select the built-in `geordi-stroke` face. The native renderer
 draws five-column, eight-row glyphs from left to right. Coordinates are integer pixels and
 `y` is the baseline below the eight rows. Size 14 draws one pixel per cell. Positive
 integer multiples of 14 enlarge each cell uniformly. The advance is six cells.

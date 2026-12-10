@@ -17,12 +17,15 @@ use std::fmt::{Display, Formatter};
 /// Native Rust renderer name for strict text outline evidence.
 pub const GEORDI_NATIVE_STRICT_TEXT_OUTLINE_RENDERER_NAME: &str = "rust-software-outline-glyphs";
 
+const STROKE_TEXT_REQUIREMENT: &str = "text.stroke/1";
+
 /// Feature requirements supported by the native Rust render-everywhere MVP.
 pub const GEORDI_NATIVE_RUNTIME_REQUIREMENTS: &[&str] = &[
     "geordi/core/1",
     "layout.resolved",
     "shape.rect",
     "paint.solid",
+    STROKE_TEXT_REQUIREMENT,
 ];
 
 /// Native Rust runtime capability profile.
@@ -651,6 +654,10 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
     validate_geordi_ir(ir).map_err(GeordiRenderError::validation)?;
     assert_native_runtime_profile(ir).map_err(GeordiRenderError::profile)?;
 
+    let supports_strokes = ir
+        .requires
+        .iter()
+        .any(|feature| feature == STROKE_TEXT_REQUIREMENT);
     let mut operations = Vec::with_capacity(ir.nodes.len());
     for node in &ir.nodes {
         let operation = match (&node.props, &node.text_props) {
@@ -659,6 +666,14 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
                 parse_fill(&node.id, &rect.fill)?,
             ),
             (None, Some(text)) => {
+                if !supports_strokes {
+                    return Err(GeordiRenderError {
+                        source: GeordiRenderErrorSource::CompositeText {
+                            node_id: node.id.clone(),
+                            reason: format!("missing {STROKE_TEXT_REQUIREMENT} requirement"),
+                        },
+                    });
+                }
                 let (x, top, scale) = prepare_stroke_text(&node.id, text)?;
                 Prepared::Text {
                     content: &text.content,
@@ -1760,6 +1775,11 @@ mod tests {
     fn composite_stroke_text_pixels_and_input_limits() -> Result<(), GeordiRendererTestError> {
         let mut ir = load_geordi_ir(fixture_path("composite/scene.geordi.json"))?;
         ir.nodes.retain(|node| node.kind != "Mesh3D");
+        assert!(
+            render_geordi_to_image(&ir).is_err_and(|e| e.unsupported_node()
+                == Some(("GEORDI_RENDER_UNSUPPORTED_TEXT", "Text", "label")))
+        );
+        ir.requires.push("text.stroke/1".to_owned());
         let image = render_geordi_to_image(&ir)?;
         assert_eq!(image.pixel_at(2, 2), Some([255, 255, 255, 255]));
         assert_eq!(image.pixel_at(3, 3), Some([16, 24, 32, 255]));
