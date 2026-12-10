@@ -53,6 +53,17 @@ const DEMO_WINDOW_HEIGHT: usize = DEMO_MENU_HEIGHT + DEMO_CONTENT_HEIGHT;
 fn main() -> Result<std::process::ExitCode, NativeAppError> {
     match run_from_env(env::args_os()) {
         Ok(()) => Ok(std::process::ExitCode::SUCCESS),
+        Err(NativeAppError::RuntimeProfile(err)) => {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "code": "GEORDI_RENDER_UNSUPPORTED_PROFILE",
+                    "requirement": err.requirement(),
+                    "supported": err.supported(),
+                })
+            );
+            Ok(std::process::ExitCode::FAILURE)
+        }
         Err(NativeAppError::Render(err)) => {
             if let Some((code, kind, id)) = err.unsupported_node() {
                 eprintln!(
