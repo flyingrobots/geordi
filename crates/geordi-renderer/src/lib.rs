@@ -297,6 +297,20 @@ enum GeordiRenderErrorSource {
 }
 
 impl GeordiRenderError {
+    /// Machine-readable refusal with the stable code, node kind, and scene node id.
+    #[must_use]
+    pub fn unsupported_node(&self) -> Option<(&'static str, &str, &str)> {
+        match &self.source {
+            GeordiRenderErrorSource::UnsupportedNode { kind, id } => {
+                Some(("GEORDI_RENDER_UNSUPPORTED_NODE", kind, id))
+            }
+            GeordiRenderErrorSource::CompositeText { node_id, .. } => {
+                Some(("GEORDI_RENDER_UNSUPPORTED_TEXT", "Text", node_id))
+            }
+            _ => None,
+        }
+    }
+
     const fn buffer_size() -> Self {
         Self {
             source: GeordiRenderErrorSource::BufferSize,
@@ -341,7 +355,10 @@ impl Display for GeordiRenderError {
                 write!(formatter, "Composite text node {node_id}: {reason}")
             }
             GeordiRenderErrorSource::UnsupportedNode { kind, id } => {
-                write!(formatter, "Unsupported {kind} node {id}")
+                write!(
+                    formatter,
+                    "GEORDI_RENDER_UNSUPPORTED_NODE: unsupported {kind} node {id}"
+                )
             }
             GeordiRenderErrorSource::BufferSize => {
                 formatter.write_str("Geordi render buffer size failed")
@@ -612,6 +629,17 @@ fn assert_ray_traced_identity(
     }
 }
 
+enum Prepared<'a> {
+    Rect(RenderRect, [u8; 4]),
+    Text {
+        content: &'a str,
+        x: i128,
+        top: i128,
+        scale: i128,
+        color: [u8; 4],
+    },
+}
+
 /// Render a validated Geordi IR artifact into deterministic RGBA8 pixels.
 ///
 /// # Errors
@@ -623,23 +651,21 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
     validate_geordi_ir(ir).map_err(GeordiRenderError::validation)?;
     assert_native_runtime_profile(ir).map_err(GeordiRenderError::profile)?;
 
-    let width = scene_dimension_to_usize(ir.scene.width)?;
-    let height = scene_dimension_to_usize(ir.scene.height)?;
-    let mut image = RenderedImage::new(width, height)?;
-
+    let mut operations = Vec::with_capacity(ir.nodes.len());
     for node in &ir.nodes {
-        match node.kind.as_str() {
-            "Rect" => {
-                if let Some(props) = &node.props {
-                    let fill = parse_fill(&node.id, &props.fill)?;
-                    let rect = RenderRect::from_node(node)?;
-                    draw_rect(&mut image, rect, fill)?;
-                }
-            }
-            "Text" => {
-                if let Some(props) = &node.text_props {
-                    let fill = parse_fill(&node.id, &props.fill)?;
-                    draw_text_string(&mut image, &node.id, props, fill)?;
+        let operation = match (&node.props, &node.text_props) {
+            (Some(rect), None) => Prepared::Rect(
+                RenderRect::from_node(node)?,
+                parse_fill(&node.id, &rect.fill)?,
+            ),
+            (None, Some(text)) => {
+                let (x, top, scale) = prepare_stroke_text(&node.id, text)?;
+                Prepared::Text {
+                    content: &text.content,
+                    x,
+                    top,
+                    scale,
+                    color: parse_fill(&node.id, &text.fill)?,
                 }
             }
             _ => {
@@ -650,18 +676,36 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
                     },
                 });
             }
+        };
+        operations.push(operation);
+    }
+    let width = scene_dimension_to_usize(ir.scene.width)?;
+    let height = scene_dimension_to_usize(ir.scene.height)?;
+    let mut image = RenderedImage::new(width, height)?;
+    for op in operations {
+        match op {
+            Prepared::Rect(rect, fill) => draw_rect(&mut image, rect, fill)?,
+            Prepared::Text {
+                content,
+                mut x,
+                top,
+                scale,
+                color,
+            } => {
+                for glyph in content.chars() {
+                    draw_glyph_char(&mut image, x, top, scale, glyph, color)?;
+                    x = x.saturating_add(6 * scale);
+                }
+            }
         }
     }
-
     Ok(image)
 }
 
-fn draw_text_string(
-    image: &mut RenderedImage,
+fn prepare_stroke_text(
     node_id: &str,
     props: &geordi_ir::GeordiTextProps,
-    color: [u8; 4],
-) -> Result<(), GeordiRenderError> {
+) -> Result<(i128, i128, i128), GeordiRenderError> {
     let reject = |reason: String| GeordiRenderError {
         source: GeordiRenderErrorSource::CompositeText {
             node_id: node_id.to_owned(),
@@ -671,26 +715,31 @@ fn draw_text_string(
     if props.font_id != "geordi-stroke" {
         return Err(reject(format!("unsupported font {}", props.font_id)));
     }
-    let size = coordinate_to_i64(node_id, "fontSize", props.font_size)?;
+    let size = coordinate_to_i64(node_id, "fontSize", props.font_size)
+        .map_err(|_| reject("unsupported font size".to_owned()))?;
     if size < 14 || size % 14 != 0 {
         return Err(reject(
             "fontSize must be a positive multiple of 14".to_owned(),
         ));
     }
     let scale = i128::from(size / 14);
-    let mut x = i128::from(coordinate_to_i64(node_id, "x", props.x)?);
-    let top = i128::from(coordinate_to_i64(node_id, "y", props.y)?) - 8 * scale;
+    let x = i128::from(
+        coordinate_to_i64(node_id, "x", props.x)
+            .map_err(|_| reject("unsupported x coordinate".to_owned()))?,
+    );
+    let top = i128::from(
+        coordinate_to_i64(node_id, "y", props.y)
+            .map_err(|_| reject("unsupported y coordinate".to_owned()))?,
+    ) - 8 * scale;
     for glyph in props.content.chars() {
         if glyph != ' '
             && !matches!(glyph, 'A'..='P' | 'R'..='Z' | '0'..='9' | ':' | '-' | '[' | ']' | '.' | '/')
         {
             return Err(reject(format!("unsupported glyph {glyph:?}")));
         }
-        draw_glyph_char(image, x, top, scale, glyph, color)?;
-        x = x.saturating_add(6 * scale);
     }
 
-    Ok(())
+    Ok((x, top, scale))
 }
 
 fn draw_glyph_char(
@@ -1700,8 +1749,10 @@ mod tests {
     fn unsupported_composite_mesh_reports_node_id() -> Result<(), GeordiRendererTestError> {
         let mut ir = load_geordi_ir(fixture_path("composite/scene.geordi.json"))?;
         ir.nodes.retain(|node| node.kind != "Text");
+        ir.scene.width = 0.5;
         let result = render_geordi_to_image(&ir);
-        assert!(result.is_err_and(|err| err.to_string().contains("Mesh3D node mesh")));
+        assert!(result.is_err_and(|err| err.unsupported_node()
+            == Some(("GEORDI_RENDER_UNSUPPORTED_NODE", "Mesh3D", "mesh"))));
         Ok(())
     }
 
@@ -1728,7 +1779,10 @@ mod tests {
                 text.content = content.to_owned();
                 text.font_size = size;
             }
-            assert!(render_geordi_to_image(&ir).is_err());
+            assert!(
+                render_geordi_to_image(&ir).is_err_and(|e| e.unsupported_node()
+                    == Some(("GEORDI_RENDER_UNSUPPORTED_TEXT", "Text", "label")))
+            );
         }
         Ok(())
     }

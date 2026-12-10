@@ -50,8 +50,22 @@ const DEMO_MENU_HEIGHT: usize = 56;
 const DEMO_CONTENT_HEIGHT: usize = 512;
 const DEMO_WINDOW_WIDTH: usize = 768;
 const DEMO_WINDOW_HEIGHT: usize = DEMO_MENU_HEIGHT + DEMO_CONTENT_HEIGHT;
-fn main() -> Result<(), NativeAppError> {
-    run_from_env(env::args_os())
+fn main() -> Result<std::process::ExitCode, NativeAppError> {
+    match run_from_env(env::args_os()) {
+        Ok(()) => Ok(std::process::ExitCode::SUCCESS),
+        Err(NativeAppError::Render(err)) => {
+            if let Some((code, kind, id)) = err.unsupported_node() {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"code": code, "kind": kind, "nodeId": id})
+                );
+                Ok(std::process::ExitCode::FAILURE)
+            } else {
+                Err(NativeAppError::Render(err))
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAppError> {
