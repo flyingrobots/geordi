@@ -287,6 +287,7 @@ pub struct GeordiRenderError {
 
 #[derive(Debug)]
 enum GeordiRenderErrorSource {
+    UnsupportedNode { kind: String, id: String },
     BufferSize,
     Fill { fill: String, node_id: String },
     Integer { node_id: String, property: String },
@@ -335,6 +336,9 @@ impl GeordiRenderError {
 impl Display for GeordiRenderError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match &self.source {
+            GeordiRenderErrorSource::UnsupportedNode { kind, id } => {
+                write!(formatter, "Unsupported {kind} node {id}")
+            }
             GeordiRenderErrorSource::BufferSize => {
                 formatter.write_str("Geordi render buffer size failed")
             }
@@ -362,7 +366,8 @@ impl Error for GeordiRenderError {
         match &self.source {
             GeordiRenderErrorSource::Profile(source) => Some(source),
             GeordiRenderErrorSource::Validation(source) => Some(source),
-            GeordiRenderErrorSource::BufferSize
+            GeordiRenderErrorSource::UnsupportedNode { .. }
+            | GeordiRenderErrorSource::BufferSize
             | GeordiRenderErrorSource::Fill { .. }
             | GeordiRenderErrorSource::Integer { .. } => None,
         }
@@ -626,13 +631,14 @@ pub fn render_geordi_to_image(ir: &GeordiIr) -> Result<RenderedImage, GeordiRend
                     draw_rect(&mut image, rect, fill)?;
                 }
             }
-            "Text" => {
-                // Text rendering hook
+            _ => {
+                return Err(GeordiRenderError {
+                    source: GeordiRenderErrorSource::UnsupportedNode {
+                        kind: node.kind.clone(),
+                        id: node.id.clone(),
+                    },
+                });
             }
-            "Mesh3D" => {
-                // Mesh3D rendering hook
-            }
-            _ => {}
         }
     }
 
@@ -1552,6 +1558,15 @@ mod tests {
             Ok(()) => None,
             Err(error) => Some(error.requirement().to_owned()),
         }
+    }
+
+    #[test]
+    fn unsupported_composite_mesh_reports_node_id() -> Result<(), GeordiRendererTestError> {
+        let mut ir = load_geordi_ir(fixture_path("composite/scene.geordi.json"))?;
+        ir.nodes.retain(|node| node.kind != "Text");
+        let result = render_geordi_to_image(&ir);
+        assert!(result.is_err_and(|err| err.to_string().contains("Mesh3D node mesh")));
+        Ok(())
     }
 
     fn fixture_path(path: &str) -> PathBuf {
