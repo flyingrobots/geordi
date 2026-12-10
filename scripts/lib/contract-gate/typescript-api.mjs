@@ -636,7 +636,8 @@ class Reader {
     } else {
       returns = this.type(checker.getReturnTypeOfSignature(signature));
     }
-    return `${this.typeParameters(signature.getTypeParameters())}(${parameters.join(', ')}) => ${returns}`;
+    const abstract = (signature.flags & ts.SignatureFlags.Abstract) !== 0 ? 'abstract ' : '';
+    return `${abstract}${this.typeParameters(signature.getTypeParameters())}(${parameters.join(', ')}) => ${returns}`;
   }
 
   /** Broad, disjoint argument domains. Structural and generic types are left unknown. */

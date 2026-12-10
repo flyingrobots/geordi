@@ -770,3 +770,15 @@ test('inherited getter and setter visibility is independent of declaration order
     assert.deepEqual(compare(tree(...pair, false), tree(...pair, true)).differences, []);
   }
 });
+
+test('construct signatures preserve abstractness for exported and reachable aliases', () => {
+  for (const exported of [true, false]) {
+    const tree = (modifier) => apiTree(`${exported ? 'export ' : ''}type Ctor = ${modifier}new () => object;
+      ${exported ? '' : 'export declare function factory(): Ctor;'}`);
+    const run = compare(tree(''), tree('abstract '));
+    assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+    const change = run.differences.find((entry) => entry.item.startsWith('constructor ') && entry.item.includes('Ctor'));
+    assert.equal(change?.classification, 'breaking');
+    assert.match(change.after, /abstract/u);
+  }
+});
