@@ -674,3 +674,44 @@ test('conditional asset exports track the file selected for each environment', (
   assertChanged({ node: v1, import: v2 }, { import: v2, node: v1 });
   assert.deepEqual(compare(tree([v1, v1]), tree([v1, v2])).differences, [], 'unreachable fallback retains the selected file');
 });
+
+test('typeof queries retain the constructor surface reachable through a factory', () => {
+  const tree = (parameter) => apiTree(`declare class Scale { constructor(value: ${parameter}); } export declare function factory(): typeof Scale;`);
+  const run = compare(tree('number'), tree('string'));
+  assert.deepEqual(codes(run), ['GEORDI_E_CONTRACT_RECORD_MISSING']);
+  assert.ok(run.differences.some((d) => d.item.startsWith('constructor factory ->') && d.item.includes('Scale') && d.classification === 'breaking'));
+  const moduleTree = (source) => apiTree('export declare function factory(): typeof import("./assets.js");', { 'packages/api/src/assets.ts': source });
+  const contents = 'export declare function create(): number; export interface Internal {}';
+  const removed = compare(moduleTree(contents), moduleTree('export interface Internal {}'));
+  assert.ok(removed.differences.some((d) => d.item.includes('factory') && d.item.endsWith('.create') && d.classification === 'breaking'));
+  assert.deepEqual(compare(moduleTree(contents), moduleTree('export declare function create(): number;')).differences, []);
+
+});
+
+test('mapped readonly and mutable modifiers govern inherited member writes', () => {
+  const tree = (base, property = '') => apiTree(`interface Fields { ${property}width: number; } type Mutable<T> = {-readonly [K in keyof T]: T[K]}; export interface Canvas extends ${base} {}`);
+  for (const [before, after] of [[tree('Fields'), tree('Readonly<Fields>')], [tree('Mutable<Fields>', 'readonly '), tree('Fields', 'readonly ')]]) {
+    const run = compare(before, after);
+    const changed = differenceOf(run, 'member Canvas.width');
+    assert.equal(changed?.classification, 'breaking');
+    assert.equal(changed.before, 'width: number');
+    assert.equal(changed.after, 'readonly width: number');
+  }
+});
+
+test('rest overload arity preserves required leading parameters and tuple bounds', () => {
+  const signature = (parameters) => `export declare function deterministicId(${parameters}): string;\n`;
+  const check = (retained, extra, expected) => {
+    const before = signature(retained);
+    const after = signature(extra) + before;
+    const run = compare(apiTree(before), apiTree(after));
+    assert.equal(differenceOf(run, 'signature deterministicId')?.classification, expected, stringifyJson(run.differences));
+  };
+  check('type: string, first: number, ...rest: number[]', '', 'additive');
+  check('type: string, first: number, ...rest: number[]', 'type: string, first: number', 'unknown');
+  check('...args: [type: string, first: number, last?: boolean]', '', 'additive');
+  check('...args: [type: string, first?: number]', 'a: string, b: number, c: number', 'additive');
+  check('...args: [] | [type: string]', '', 'unknown');
+  check('...args: [] | [string, number]', 'only: string', 'additive');
+  check('value: void, ...rest: number[]', '', 'unknown');
+});

@@ -417,7 +417,7 @@ function diffEntries(base, head, out) {
   }
 }
 
-function overloadsMayOverlap(added, retained) {
+function argumentShapesMayOverlap(added, retained) {
   const required = Math.max(added.min, retained.min);
   if (required > Math.min(added.max, retained.max)) return false;
   for (let index = 0; index < required; index++) {
@@ -450,7 +450,7 @@ function diffSignatures(item, base, head, out, what) {
   for (const added of head.filter((signature) => !before.includes(signature.text))) {
     if (before.length === 0) {
       out.push(tsDifference(item, 'added', 'unknown', `a ${what} was added to an item that had none`, null, added.text));
-    } else if (retained.some((existing) => overloadsMayOverlap(added, existing))) {
+    } else if (retained.some((existing) => added.shapes.some((a) => existing.shapes.some((b) => argumentShapesMayOverlap(a, b))))) {
       out.push(tsDifference(item, 'added', 'unknown', `an added overload of the ${what} may overlap an existing call and change its interpretation`, null, added.text));
     } else {
       out.push(tsDifference(item, 'added', 'additive', `an overload of the ${what} was added`, null, added.text));

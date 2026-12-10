@@ -550,11 +550,13 @@ class Reader {
     }
     const sortUnions = (context) => {
       const visit = (child) => {
-        if (ts.isTypeReferenceNode(child)) {
+        if (ts.isTypeReferenceNode(child) || ts.isTypeQueryNode(child) || ts.isImportTypeNode(child)) {
           // The compiler attaches the resolved symbol to identifiers it synthesizes for
           // typeToTypeNode, including identifiers nested inside generic arguments.
-          const identifier = ts.isQualifiedName(child.typeName) ? child.typeName.right : child.typeName;
-          this.recordReference(identifier.symbol);
+          const name = child.typeName ?? child.exprName ?? child.qualifier;
+          const identifier = name && ts.isQualifiedName(name) ? name.right : name;
+          const symbol = identifier?.symbol ?? (child === node ? type.symbol : undefined);
+          this.recordReference(symbol);
         }
         const visited = ts.visitEachChild(child, visit, context);
         if (ts.isUnionTypeNode(visited)) {
@@ -576,12 +578,13 @@ class Reader {
     const { ts, checker } = this;
     const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
     if (target === this.rootSymbol || this.references.has(target)) return;
-    if (!(target.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Enum))) return;
+    if (!(target.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Enum | ts.SymbolFlags.Function | ts.SymbolFlags.Variable | ts.SymbolFlags.Module))) return;
     const declaration = target.declarations?.[0];
     if (declaration === undefined) return;
     const file = relative(this.treeRoot, declaration.getSourceFile().fileName).split(sep).join('/');
     if (file.startsWith('../') || file.split('/').includes('node_modules')) return;
-    this.references.set(target, `${file}:${checker.getFullyQualifiedName(target).replace(/^".*"\./u, '')}`);
+    const qualified = checker.getFullyQualifiedName(target).replace(/^"[^"]+"(?:\.|$)/u, '');
+    this.references.set(target, `${file}:${qualified || '<module>'}`);
   }
 
   text(value) {
@@ -661,19 +664,40 @@ class Reader {
     return null;
   }
 
-  signatures(type, kind) {
-    const signatures = this.checker.getSignaturesOfType(type, kind);
-    return signatures.map((signature) => {
-      const text = this.signature(signature);
-      if (signatures.length === 1) return { text };
-      const parameters = signature.getParameters();
-      const rest = parameters.at(-1)?.valueDeclaration?.dotDotDotToken !== undefined;
+  /** One argument shape per tuple alternative. Unknown rest lengths remain unbounded. */
+  argumentShapes(signature) {
+    const { ts, checker } = this;
+    const parameters = signature.getParameters();
+    const rest = ts.signatureHasRestParameter(signature);
+    const leading = (rest ? parameters.slice(0, -1) : parameters).map((p) => checker.getTypeOfSymbol(p));
+    const domains = leading.map((type) => this.argumentDomains(type));
+    const acceptsVoid = (type) => (type.flags & ts.TypeFlags.Void) !== 0 || (type.isUnion() && type.types.some(acceptsVoid));
+    let minimum = Math.min(signature.minArgumentCount, leading.length);
+    while (minimum > 0 && acceptsVoid(leading[minimum - 1])) minimum--;
+    if (!rest) return [{ min: minimum, max: leading.length, domains }];
+
+    const tail = checker.getTypeOfSymbol(parameters.at(-1));
+    return (tail.isUnion() ? tail.types : [tail]).map((alternative) => {
+      if (!checker.isTupleType(alternative)) return { min: minimum, max: Infinity, domains };
+      const flags = alternative.target.elementFlags;
+      const elements = checker.getTypeArguments(alternative);
+      const required = elements.filter((type, index) => (flags[index] & ts.ElementFlags.Required) !== 0 && !acceptsVoid(type)).length;
+      const variable = flags.findIndex((flag) => (flag & ts.ElementFlags.Variable) !== 0);
+      const fixed = variable < 0 ? elements : elements.slice(0, variable);
       return {
-        text,
-        min: rest ? 0 : signature.minArgumentCount, max: rest ? Infinity : parameters.length,
-        domains: parameters.map((parameter, index) => rest && index === parameters.length - 1 ? null : this.argumentDomains(this.checker.getTypeOfSymbol(parameter))),
+        min: required > 0 ? leading.length + required : minimum,
+        max: variable < 0 ? leading.length + elements.length : Infinity,
+        domains: [...domains, ...fixed.map((type) => this.argumentDomains(type))],
       };
     });
+  }
+
+  signatures(type, kind) {
+    const signatures = this.checker.getSignaturesOfType(type, kind);
+    return signatures.map((signature) => ({
+      text: this.signature(signature),
+      shapes: signatures.length > 1 ? this.argumentShapes(signature) : [],
+    }));
   }
 
   /** Public members of an object type: name -> { optional, readonly, method, text }. */
@@ -693,7 +717,9 @@ class Reader {
       const flags = property.flags;
       const optional = (flags & ts.SymbolFlags.Optional) !== 0;
       const accessorOnly = (flags & ts.SymbolFlags.GetAccessor) !== 0 && (flags & ts.SymbolFlags.SetAccessor) === 0;
-      const readonly = (modifiers & ts.ModifierFlags.Readonly) !== 0 || accessorOnly;
+      // Mapped symbols keep the original declaration, even when a mapping removes readonly.
+      const readonly = (ts.getCheckFlags(property) & ts.CheckFlags.Readonly) !== 0 ||
+        (ts.getDeclarationModifierFlagsFromSymbol(property) & ts.ModifierFlags.Readonly) !== 0 || accessorOnly;
       const method = (flags & ts.SymbolFlags.Method) !== 0;
       const protectedMember = (modifiers & ts.ModifierFlags.Protected) !== 0;
       const abstract = (modifiers & ts.ModifierFlags.Abstract) !== 0;
@@ -805,16 +831,17 @@ class Reader {
 }
 
 /** Walk named exports, keeping namespace aliases distinct and stopping recursive module links. */
-function* moduleExports(ts, checker, moduleSymbol, path = [], ancestors = new Set()) {
+function* moduleExports(ts, checker, moduleSymbol, valuesOnly = false, path = [], ancestors = new Set()) {
   const parents = new Set(ancestors).add(moduleSymbol);
   for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
     const target = (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
+    if (valuesOnly && (!(target.flags & ts.SymbolFlags.Value) || checker.getTypeOnlyAliasDeclaration(symbol))) continue;
     const segments = [...path, symbol.name];
     // Quote non-identifiers so a literal export named "a.b" differs from namespace a's b.
     const name = segments.map((segment) => ts.isIdentifierText(segment, ts.ScriptTarget.Latest) ? segment : stringifyJson(segment)).join('.');
     yield { name, target, segments };
     if ((target.flags & ts.SymbolFlags.Module) !== 0 && !parents.has(target)) {
-      yield* moduleExports(ts, checker, target, segments, parents);
+      yield* moduleExports(ts, checker, target, valuesOnly, segments, parents);
     }
   }
 }
@@ -861,6 +888,11 @@ function readEntry(ts, program, reader, entryFile, probeFile, names, entryLabel,
         continue;
       }
       exports.set(key, reader.describe(referenced, true));
+      if (referenced.flags & ts.SymbolFlags.Module) {
+        for (const child of moduleExports(ts, checker, referenced, true)) {
+          exports.set(`${key}.${child.name}`, reader.describe(child.target, false));
+        }
+      }
     }
   }
   return exports;
