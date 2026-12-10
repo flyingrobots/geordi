@@ -804,8 +804,13 @@ impl From<NativeWindowError> for NativeAppError {
     }
 }
 
-#[derive(Debug)]
 struct NativeArgsError;
+
+impl std::fmt::Debug for NativeArgsError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(self, formatter)
+    }
+}
 
 impl Display for NativeArgsError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
