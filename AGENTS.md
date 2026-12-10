@@ -29,7 +29,7 @@ files.
   what is known: Feature, Bug, Decision, Research, Investigation, Spike, or Task.
 - Write cards in ASD-STE100. Keep the frontmatter block, the type heading, and the LLM prompt block
   at the top of each card.
-- One executable issue leads to one pull request. Put `Closes #N` in the pull request body.
+- One executable issue that changes the repository leads to one pull request. Put `Closes #N` in the pull request body.
 - Each card starts with `issue-dag/2` frontmatter: the first fenced `yaml` block, with `.dag`, `.id`,
   `.kind`, and (for tasks) `.type` and `.blocked_by`. Keys that start with `.` are the
   machine-readable contract; other keys are notes. The Taskalisk skill reads it; see its
@@ -37,7 +37,7 @@ files.
 - Record prerequisites in `.blocked_by`, always as `owner/repo#N`. A bare `#N` is not allowed: a
   transferred issue would silently re-point it. A milestone lists its members in `.children`. GitHub sub-issues and blocked-by links are an optional mirror; the frontmatter wins.
 - Labels are for people. No tool reads them.
-- When work is done, close the issue through its pull request. Record a decision or finding on the
-  card that owns it.
+- Close code changes through their pull requests. For issue-only research or decisions, record the
+  result on the issue and close it directly. Use the frontier from `taskalisk plan` for unblocked work.
 - Design records in `docs/design/` explain decisions. They do not track status. The slice plans and
   DAG files there are historical records.

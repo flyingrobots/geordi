@@ -41,6 +41,11 @@ Completed proof layers:
 
 Open work is tracked in [GitHub Issues](https://github.com/flyingrobots/geordi/issues). One known architecture correction:
 
+- The `geordi-ray-traced-scene/1` contract exists in Rust only: DTOs, the
+  `geordi-fixed-q32.32/1` numeric profile, a validator with stable diagnostics, the render
+  receipt, runtime profile negotiation and fixtures
+  ([reference](docs/ray-traced-scene-profile.md)). Geordi has no ray tracer; the runtime is
+  lumen.
 - The TypeScript/Rust DTO mirror is provisional. Shared serialized contracts must move to
   Wesley/common-type generation ([#69](https://github.com/flyingrobots/geordi/issues/69)).
 
@@ -53,6 +58,7 @@ Current nonclaims:
 - no runtime shaping in strict mode;
 - no runtime kerning, ligature substitution, glyph substitution, wrapping, or fallback;
 - no pixel-identical 3D rasterization claim for the bunny path;
+- no `geordi/ray-traced-3d/1` claim: its proof gates have not run;
 - no required WASM dependency for ordinary TypeScript fixture validation.
 
 ## Start Here
@@ -134,6 +140,7 @@ WASM-backed only for hard deterministic kernels.
 ```text
 geordi/
   packages/
+    bijou-gpu/         # @flyingrobots/geordi-bijou-gpu - bijou-surface-gpu/1 conformance kit
     core/              # @flyingrobots/geordi-core - IR types, JSON port, feature profile
     compiler-core/     # @flyingrobots/geordi-compiler-core - compile orchestration
     schema-graphql/    # @flyingrobots/geordi-schema-graphql - GraphQL SDL adapter
@@ -155,6 +162,7 @@ geordi/
 
   fixtures/
     profunctor-page/
+    ray-traced-scene/
     render-everywhere/
 
   docs/
