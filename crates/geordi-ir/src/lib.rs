@@ -156,6 +156,7 @@ const GEORDI_KNOWN_FEATURES: &[&str] = &[
     "shape.cornerRadius",
     "text.fill",
     "text.raw-runtime-shaping",
+    "text.stroke/1",
     "text.fontPack",
     "text.shapingProfile",
     "text.lineBreakProfile",

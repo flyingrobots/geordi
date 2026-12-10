@@ -39,6 +39,7 @@ export const GEORDI_KNOWN_FEATURES = [
   ...GEORDI_BASELINE_FEATURES,
   ...GEORDI_STRICT_TEXT_FEATURES,
   ...GEORDI_MESH_FEATURES,
+  'text.stroke/1',
 ] as const;
 
 export type GeordiFeatureRequirement = (typeof GEORDI_KNOWN_FEATURES)[number];
