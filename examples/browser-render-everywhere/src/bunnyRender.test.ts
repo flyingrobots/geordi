@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { canonicalJsonPort } from '@flyingrobots/geordi-core';
 import { describe, expect, it } from 'vitest';
 import {
   parseRenderFixtureAsciiPlyTriangleMesh,
+  parseRenderFixtureMeshAssetManifest,
   type RenderFixtureMeshAssetManifest,
   type RenderFixtureMeshFixtureManifest,
 } from '@flyingrobots/geordi-render-fixture';
@@ -148,6 +151,26 @@ function makeFakeCanvas(context: FakeBunnyCanvasContext2D): HTMLCanvasElement {
 }
 
 describe('bunny render report', () => {
+  it('compares authored bounds before coordinate quantization', () => {
+    const asset = (name: string) =>
+      readFileSync(
+        new URL(`../../../fixtures/render-everywhere/assets/stanford-bunny/${name}`, import.meta.url),
+        'utf8',
+      );
+    const mesh = parseRenderFixtureAsciiPlyTriangleMesh(asset('bun_zipper_res3.ply'));
+    const manifest = asset('bunny.mesh.json');
+    const cases = canonicalJsonPort.parse(asset('bounds-comparison-vectors.json')) as {
+      minimumX: string;
+      matches: boolean;
+    }[];
+    for (const { minimumX, matches } of cases) {
+      const declared = parseRenderFixtureMeshAssetManifest(manifest.replace('-0.0943643', minimumX));
+      const validate = () => createBunnyFrameReport(0, TEST_MESH_FIXTURE, declared, mesh);
+      if (matches) expect(validate).not.toThrow();
+      else expect(validate).toThrow(BunnyHarnessManifestMeshMismatchError);
+    }
+  });
+
   it('derives deterministic fixed-rate frame metadata', () => {
     const mesh = parseRenderFixtureAsciiPlyTriangleMesh(TEST_PLY_SOURCE);
 

@@ -1,0 +1,5 @@
+[
+  { "minimumX": "-0.094364300001", "matches": false },
+  { "minimumX": "-9.43643e-2", "matches": true },
+  { "minimumX": "-0.0943643000000000001", "matches": true }
+]

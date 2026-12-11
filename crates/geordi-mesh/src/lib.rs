@@ -3,6 +3,7 @@
 mod decimal;
 use bunny_num::FixedQ32_32;
 pub use decimal::parse_coordinate;
+use rustc_apfloat::{Float, Round, ieee::Double};
 use sha2::{Digest, Sha256};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -53,6 +54,41 @@ pub struct PlyVertex {
     pub position: [FixedQ32_32; 3],
 }
 
+/// Comparison key for numeric equality and ordering in the finite-binary64 manifest profile.
+/// This metadata never supplies a geometry coordinate.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ManifestCoordinate(u64);
+
+impl ManifestCoordinate {
+    /// Reads a finite decimal as the nearest binary64 encoding with ties to even,
+    /// using software integer arithmetic. The ordering places negative zero immediately below positive zero.
+    #[must_use]
+    pub fn from_decimal(text: &str) -> Option<Self> {
+        let number = Double::from_str_r(text, Round::NearestTiesToEven)
+            .ok()?
+            .value;
+        if !number.is_finite() {
+            return None;
+        }
+        let bits = u64::try_from(number.to_bits()).ok()?;
+        // A monotone key makes integer min/max match browser Math.min/Math.max.
+        Some(Self(if number.is_negative() {
+            !bits
+        } else {
+            bits ^ (1_u64 << 63)
+        }))
+    }
+}
+
+/// Per-axis extrema before geometry quantization, used to validate the manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestBounds {
+    /// Minimum authored coordinates in manifest comparison order.
+    pub min: [ManifestCoordinate; 3],
+    /// Maximum authored coordinates in manifest comparison order.
+    pub max: [ManifestCoordinate; 3],
+}
+
 /// Mesh bounds computed from parsed vertex positions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlyMeshBounds {
@@ -73,6 +109,8 @@ pub struct PlyMesh {
     pub faces: Vec<[usize; 3]>,
     /// Bounds computed from parsed vertices.
     pub bounds: PlyMeshBounds,
+    /// Bounds used for cross-host manifest validation.
+    pub manifest_bounds: ManifestBounds,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,7 +282,7 @@ pub fn assert_mesh_asset_sha256(
 pub fn parse_ascii_ply_triangle_mesh(source: &str) -> Result<PlyMesh, PlyMeshParseError> {
     let lines: Vec<&str> = source.lines().collect();
     let header = parse_ply_header(&lines)?;
-    let vertices = parse_ply_vertices(&lines, &header)?;
+    let (vertices, manifest_bounds) = parse_ply_vertices(&lines, &header)?;
     let faces = parse_ply_faces(&lines, &header, vertices.len())?;
     reject_trailing_body_lines(&lines, header.face_start_index + header.face_count)?;
     let bounds = bounds_from_vertices(&vertices)?;
@@ -254,6 +292,7 @@ pub fn parse_ascii_ply_triangle_mesh(source: &str) -> Result<PlyMesh, PlyMeshPar
         vertices,
         faces,
         bounds,
+        manifest_bounds,
     })
 }
 
@@ -342,7 +381,8 @@ fn parse_ply_header(lines: &[&str]) -> Result<PlyHeader, PlyHeaderError> {
 fn parse_ply_vertices(
     lines: &[&str],
     header: &PlyHeader,
-) -> Result<Vec<PlyVertex>, PlyVertexError> {
+) -> Result<(Vec<PlyVertex>, ManifestBounds), PlyVertexError> {
+    let mut manifest_bounds: Option<ManifestBounds> = None;
     let mut vertices = Vec::with_capacity(header.vertex_count);
     for index in 0..header.vertex_count {
         let line_index = header.vertex_start_index + index;
@@ -355,16 +395,29 @@ fn parse_ply_vertices(
             return Err(PlyVertexError::new(line_number));
         }
 
-        vertices.push(PlyVertex {
-            position: [
-                parse_position(fields.first().copied(), line_number)?,
-                parse_position(fields.get(1).copied(), line_number)?,
-                parse_position(fields.get(2).copied(), line_number)?,
-            ],
+        let mut position = [FixedQ32_32::ZERO; 3];
+        let mut authored = [ManifestCoordinate(0); 3];
+        for axis in 0..3 {
+            let token = fields[axis];
+            position[axis] = parse_position(Some(token), line_number)?;
+            authored[axis] = ManifestCoordinate::from_decimal(token)
+                .ok_or_else(|| PlyVertexError::new(line_number))?;
+        }
+        let bounds = manifest_bounds.get_or_insert(ManifestBounds {
+            min: authored,
+            max: authored,
         });
+        for (axis, coordinate) in authored.into_iter().enumerate() {
+            bounds.min[axis] = bounds.min[axis].min(coordinate);
+            bounds.max[axis] = bounds.max[axis].max(coordinate);
+        }
+        vertices.push(PlyVertex { position });
     }
 
-    Ok(vertices)
+    Ok((
+        vertices,
+        manifest_bounds.ok_or_else(|| PlyVertexError::new(0))?,
+    ))
 }
 
 fn parse_ply_faces(
@@ -492,6 +545,7 @@ mod tests {
         MeshAssetHashMismatchError, PlyMeshParseError, assert_mesh_asset_sha256,
         mesh_asset_sha256_from_bytes, parse_ascii_ply_triangle_mesh,
     };
+
     use sha2::{Digest, Sha256};
     use std::error::Error;
     use std::fs;
@@ -499,6 +553,15 @@ mod tests {
 
     const BUNNY_HASH: &str =
         "sha256:975e7f9b160b4ea15b0e225e21b10828ebcf678df020d2f6a46aa408fdcf5cd6";
+
+    #[test]
+    fn manifest_extrema_preserve_signed_zero() {
+        let read = super::ManifestCoordinate::from_decimal;
+        assert!(read("-1") < read("-0"));
+        assert!(read("-0") < read("0"));
+        assert!(read("0") < read("1"));
+        assert_eq!(read("-1e-1000"), read("-0"));
+    }
 
     #[test]
     fn rejects_coordinates_outside_signed_q32_range() {

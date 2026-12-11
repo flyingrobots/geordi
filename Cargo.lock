@@ -408,6 +408,7 @@ name = "geordi-mesh"
 version = "0.1.0"
 dependencies = [
  "bunny-num 0.7.1",
+ "rustc_apfloat",
  "sha2",
 ]
 
@@ -1013,6 +1014,16 @@ name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
+
+[[package]]
+name = "rustc_apfloat"
+version = "0.2.3+llvm-462a31f5a5ab"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "486c2179b4796f65bfe2ee33679acf0927ac83ecf583ad6c91c3b4570911b9ad"
+dependencies = [
+ "bitflags 2.11.1",
+ "smallvec",
+]
 
 [[package]]
 name = "rustversion"

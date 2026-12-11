@@ -493,18 +493,15 @@ geordi-ascii-ply-triangle-mesh/1
 geordi-fixed-rate-rotation/1
 ```
 
-`geordi-ascii-ply-triangle-mesh/1` reads coordinates as `f64`. Geordi parses it with
-`parse_ascii_ply_triangle_mesh` in `crates/geordi-mesh` (Rust) and with the parser in
-`packages/render-fixture` (TypeScript). `bunny-codec`'s ASCII PLY reader does not replace them.
-
-`bunny-codec`'s reader reads the bunny asset, but it returns Q32.32 positions. Converted to `f64`,
-every one of the asset's 5667 coordinates differs from the profile's values. The parsed bounds would
-then no longer match the bounds pinned in `bunny.mesh.json`. Geordi's values rounded to Q32.32 (ties
-to even) do equal the reader's values: the test
-`rounds_bunny_coordinates_to_the_q32_32_values_bunny_codec_reads` in `crates/geordi-mesh` pins this.
-
-A Q32.32 reading of ASCII PLY gets its own layout identity. The measurements and the decision are in
-the [fixed-point and ray-traced scene profiles design record](./design/2026-11-fixed-point-and-ray-traced-scene-profiles.md#b2-scene-content).
+The native mesh reader rounds authored decimal positions directly to Q32.32, ties to even.
+It rejects coordinates whose rounded raw values overflow. Browser fixture coordinates use
+binary64. Both hosts validate `geordi-mesh-asset/1` bounds before geometry quantization.
+For this comparison, round each authored coordinate and manifest bound to finite binary64,
+ties to even. For each axis select the minimum and maximum, ordering negative zero below
+positive zero. The manifest must match both extrema including the sign of zero. The native
+reader constructs the comparison keys with integer arithmetic independently of the fixed
+geometry. Equivalent decimal spellings match, including decimals that round to the same
+binary64 value.
 
 ## Failure Fixture
 
