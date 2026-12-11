@@ -284,7 +284,10 @@ impl Presenter {
         submit_with_receipt(
             || gpu_checked(&self.device, || frame.present()),
             &mut self.evidence,
-            |report| println!("{report}"),
+            |report| {
+                println!("{report}");
+                self.window.request_redraw();
+            },
         )
     }
 }
@@ -336,6 +339,20 @@ mod tests {
         );
         assert!(surface.is_none());
         assert!(!configured);
+    }
+
+    #[test]
+    fn initial_submission_schedules_one_followup_to_observe_surface_loss() {
+        let mut evidence = Some(serde_json::json!({}));
+        let mut redraws = 0;
+        let mut surface = Some("first");
+        assert!(submit_with_receipt(|| Ok(()), &mut evidence, |_| redraws += 1).is_ok());
+        assert_eq!(redraws, 1);
+        // The scheduled acquisition reports Lost after a normally returning present.
+        assert!(restore_surface(false, true, &mut surface, || Ok("second"), |_| Ok(())).is_ok());
+        assert_eq!(surface, Some("second"));
+        assert!(submit_with_receipt(|| Ok(()), &mut evidence, |_| redraws += 1).is_ok());
+        assert_eq!(redraws, 1);
     }
 
     #[test]

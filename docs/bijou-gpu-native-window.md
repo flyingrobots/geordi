@@ -37,6 +37,8 @@ and scale factor. Submission confirms that wgpu accepted the presentation reques
 | `preparedBufferSha256` | `277e96bb097114358e1bda28f2a7db483032be5e35a600ef9667951c72cd38e1` |
 | `frameRgbaSha256` | `2094e5febfba192401e795e1bb2e6c26bdb20e9b71ffbc51167fd49c2d21367c` |
 
+The first receipt records a presentation submission that returned without a scoped GPU error. The host requests one follow-up redraw so the next acquisition can detect a lost or outdated surface. Desktop composition is outside the receipt boundary.
+
 The window is fixed-size and handles close and redraw events. An outdated surface is reconfigured;
 a lost surface is recreated before configuration. A repeated failure during that recovery exits
 with `GEORDI_E_BIJOU_RENDERER_FAULT`. If the display cannot open, stderr reports
