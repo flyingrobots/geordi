@@ -34,3 +34,13 @@ defined by `div255(x) = (t + (t >> 8)) >> 8`, where `t = x + 128`.
 
 The opaque output's straight RGBA8 bytes equal its premultiplied bytes.
 Coverage generation is specified separately.
+
+## Frame identity
+
+For `geordi-frame-hash/1`, feed SHA-256 the following bytes in order.
+
+1. The ASCII bytes of `geordi-frame/1` followed by one zero byte.
+2. Width, height, and format code, each encoded as an unsigned 32-bit little-endian integer. Format code 1 denotes straight RGBA8. Reject dimensions outside the unsigned 32-bit range.
+3. The straight RGBA8 pixels in row-major order, without padding. A zero-area frame contributes no pixel bytes.
+
+Prefix the 64 lowercase hexadecimal digest digits with `sha256:`. The shared [golden vectors](../fixtures/render-everywhere/frame-hash-vectors.geordi.json) encode the pixel payload as hexadecimal.
