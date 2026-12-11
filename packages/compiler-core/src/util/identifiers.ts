@@ -97,7 +97,8 @@ export function toTypeIdentifier(source: string, opts: IdentifierOptions = DEFAU
  * Build a stable identifier map from an array of source strings.
  *
  * - Sorts inputs bytewise before processing (deterministic)
- * - Generates unique identifiers; collisions resolved with `__N` suffix (N=2,3,…)
+ * - Reserves every normalized base for its first sorted source.
+ * - Resolves collisions with the first free `__N` suffix (N=2,3,…).
  * - Returns a Map<originalSource, identifier> in input order
  */
 export function buildIdentifierMap(
@@ -113,18 +114,27 @@ export function buildIdentifierMap(
   // Sort indices bytewise by source value for deterministic collision resolution.
   const sortedIndices = sources.map((_, i) => i).sort((a, b) => cmpStr(sources[a], sources[b]));
 
-  const used = new Map<string, number>(); // identifier base → count
+  const bases = sources.map((source) => toTypeIdentifier(source, opts));
+  const occupied = new Set(bases);
+  const nextSuffix = new Map<string, number>();
   const identifiers = new Array<string>(sources.length);
 
   for (const idx of sortedIndices) {
-    const src = sources[idx];
-    let ident = toTypeIdentifier(src, opts);
-    const count = used.get(ident) ?? 0;
-    used.set(ident, count + 1);
-    if (count > 0) {
-      ident = `${ident}__${count + 1}`;
+    const base = bases[idx];
+    let suffix = nextSuffix.get(base);
+    if (suffix === undefined) {
+      identifiers[idx] = base;
+      nextSuffix.set(base, 2);
+      continue;
     }
-    identifiers[idx] = ident;
+    let identifier = `${base}__${suffix}`;
+    while (occupied.has(identifier)) {
+      suffix++;
+      identifier = `${base}__${suffix}`;
+    }
+    identifiers[idx] = identifier;
+    occupied.add(identifier);
+    nextSuffix.set(base, suffix + 1);
   }
 
   // Return in original input order
