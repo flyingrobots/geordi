@@ -115,5 +115,8 @@ jobs:
       - name: Run the native wgpu offscreen proof (typed refusal without an adapter)
         run: pnpm test:bijou-gpu:native
 
+      - name: Test the native Bijou window and headless display refusal
+        run: cargo test --locked -p geordi-bijou-window
+
       - name: Verify native strict text smoke gate (geordi fixture)
         run: cargo run -p native-render-everywhere -- --strict-text-smoke fixtures/render-everywhere/strict-text/geordi.strict-text.geordi.json

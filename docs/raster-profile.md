@@ -97,3 +97,20 @@ checker accepts any observation order and trims surrounding whitespace. It
 exits 0 when every expected ID occurs exactly once with its recorded hash.
 A missing, extra, duplicate, malformed or mismatched observation exits 1 with
 a diagnostic on stderr. To check a different manifest, pass `--manifest PATH`.
+
+## Paths and fill rules
+
+A path contains zero or more contours. A move starts a contour at the given
+point. A line appends its endpoint to the current contour. A line with no
+current point starts at its own endpoint. Close connects the final point to
+the start. A line following close starts a new contour at the closed
+contour's start. Repeated closes have no further effect. Filling implicitly
+closes every open contour. Contours with fewer than three points contribute
+no area.
+
+Evaluate the winding number across all contours in one sweep. The nonzero
+rule includes each region where winding is nonzero. The even-odd rule
+includes each region where winding is odd, including negative odd values.
+Integrate that region's area within each pixel, round once with the coverage
+formula above, and composite once. Two coincident same-direction contours
+produce a solid interior under nonzero and an empty one under even-odd.

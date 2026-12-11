@@ -1,5 +1,5 @@
-//! Exact signed-area scan conversion of a single closed polygon.
-use crate::{Frame, FrameError, RasterCoord};
+//! Exact signed-area scan conversion of closed line contours.
+use crate::{FillRule, Frame, FrameError, Path, RasterCoord};
 use alloc::{vec, vec::Vec};
 use core::cmp::{max, min};
 use num_rational::BigRational as Fraction;
@@ -150,6 +150,7 @@ fn accumulate_band(
     bottom: &Fraction,
     first: i64,
     cells: &mut [Cell],
+    rule: FillRule,
 ) {
     let middle = (top + bottom) / integer(2);
     let mut crossings: Vec<_> = active
@@ -161,14 +162,10 @@ fn accumulate_band(
     let height = bottom - top;
     let mut winding = 0_i64;
     for (_, edge) in crossings {
-        let previous = winding;
+        let was_inside = rule.contains(winding);
         winding += i64::from(edge.winding);
-        if (previous == 0) != (winding == 0) {
-            let dy = if previous == 0 {
-                -&height
-            } else {
-                height.clone()
-            };
+        if was_inside != rule.contains(winding) {
+            let dy = if was_inside { height.clone() } else { -&height };
             add_boundary(cells, first, &edge.x(top), &edge.x(bottom), &dy);
         }
     }
@@ -191,19 +188,43 @@ impl Frame {
     /// # Errors
     /// Returns an error if the clipped span cannot be addressed.
     pub fn fill_polygon(&mut self, vertices: &[Point], paint: [u8; 4]) -> Result<(), FrameError> {
-        if vertices.len() < 3 {
-            return Ok(());
-        }
-        let (first, end) = bounds(vertices.iter().map(|p| p.0.raw()), self.width());
-        let (top, bottom) = bounds(vertices.iter().map(|p| p.1.raw()), self.height());
+        self.fill_contours(core::iter::once(vertices), FillRule::NonZero, paint)
+    }
+
+    /// Fills the combined interior of all path contours using the selected rule.
+    ///
+    /// # Errors
+    /// Returns an error if the clipped span cannot be addressed.
+    pub fn fill_path(
+        &mut self,
+        path: &Path,
+        rule: FillRule,
+        paint: [u8; 4],
+    ) -> Result<(), FrameError> {
+        self.fill_contours(path.contours(), rule, paint)
+    }
+
+    fn fill_contours<'a>(
+        &mut self,
+        contours: impl Iterator<Item = &'a [Point]> + Clone,
+        rule: FillRule,
+        paint: [u8; 4],
+    ) -> Result<(), FrameError> {
+        let contours = contours.filter(|vertices| vertices.len() >= 3);
+        let points = contours.clone().flatten();
+        let (first, end) = bounds(points.clone().map(|p| p.0.raw()), self.width());
+        let (top, bottom) = bounds(points.map(|p| p.1.raw()), self.height());
         if first >= end || top >= bottom {
             return Ok(());
         }
-        let edges: Vec<_> = vertices
-            .iter()
-            .copied()
-            .zip(vertices.iter().copied().cycle().skip(1))
-            .filter_map(|(a, b)| Edge::new(a, b))
+        let edges: Vec<_> = contours
+            .flat_map(|vertices| {
+                vertices
+                    .iter()
+                    .copied()
+                    .zip(vertices.iter().copied().cycle().skip(1))
+                    .filter_map(|(a, b)| Edge::new(a, b))
+            })
             .collect();
         let width = usize::try_from(end - first).map_err(|_| FrameError::BufferTooLarge)?;
         let mut cells = vec![Cell::default(); width];
@@ -217,7 +238,7 @@ impl Frame {
                 .collect();
             let cuts = band_cuts(&active, y, first, end);
             for band in cuts.windows(2) {
-                accumulate_band(&active, &band[0], &band[1], first, &mut cells);
+                accumulate_band(&active, &band[0], &band[1], first, &mut cells, rule);
             }
             let mut cover = Fraction::zero();
             for (byte, cell) in bytes.iter_mut().zip(&cells) {
