@@ -9,10 +9,11 @@ checkout by running `scripts/build-image 1.96.0` first and then
 
 Use `scripts/dev --fetch -- cargo test --locked --workspace` to populate the Rust dependency
 cache and run the workspace tests. Subsequent runs can use `scripts/dev -- cargo test` with
-network access disabled. For JavaScript validation, run the install and gates in the same copy:
+network access disabled. For JavaScript validation, commit the changes under test and run the gates with history so the
+contract replay can read its two historical commits:
 
 ```sh
-scripts/dev --network -- sh -ec '
+scripts/dev --history origin/main..HEAD --network -- sh -ec '
   export CARGO_HOME=/scratch/cargo-home
   pnpm install --store-dir /scratch/pnpm-store --frozen-lockfile
   pnpm build && pnpm test && pnpm lint && pnpm typecheck && pnpm test:docs
