@@ -93,7 +93,7 @@ impl Path {
         }
     }
 
-    /// Appends a quadratic Bézier from the current point through the control to the endpoint.
+    /// Appends a quadratic Bézier from the current point to the endpoint using the supplied control.
     /// With no current point, the curve starts at its control.
     pub fn quad_to(&mut self, control: Point, end: Point) {
         let start = self.curve_start(control);

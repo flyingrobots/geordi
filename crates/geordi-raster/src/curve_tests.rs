@@ -67,6 +67,19 @@ fn six_golden_segment_lists() -> Result<(), &'static str> {
 }
 
 #[test]
+fn default_tolerance_changes_count_at_the_quarter_pixel_boundary() {
+    // For a quadratic at T = 64, one segment suffices exactly when M <= 253.
+    // These adjacent deviations distinguish the default from both 63 and 65.
+    for (endpoint_y, expected) in [(253, 2), (254, 3)] {
+        let mut path = Path::default();
+        let start = point((0, 0));
+        path.move_to(start.0, start.1);
+        path.quad_to(point((128, 0)), point((256, endpoint_y)));
+        assert_eq!(path.contours().flatten().count(), expected);
+    }
+}
+
+#[test]
 fn exact_cap_and_extreme_coordinates() {
     let low = point((i32::MIN, i32::MIN));
     let high = point((i32::MAX, i32::MAX));
