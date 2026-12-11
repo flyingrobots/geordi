@@ -1,6 +1,6 @@
 import { expect, type Locator, type TestInfo } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalJsonPort, type JsonObject, type JsonValue } from '@flyingrobots/geordi-core';
@@ -37,13 +37,18 @@ export async function expectCanonicalFrame(
   browserName: string,
   testInfo: TestInfo,
 ): Promise<void> {
-  await expect(canvas).toHaveAttribute('data-frame-hash', /^sha256:[0-9a-f]{64}$/u);
-  const actualHash = await canvas.getAttribute('data-frame-hash');
   const root = fileURLToPath(new URL('../../../', import.meta.url));
   const { GEORDI_FRAME_EVIDENCE: evidence } = process.env;
+  const directory = evidence ? join(evidence, browserName, encodeURIComponent(golden.id)) : testInfo.outputPath('frame-diff');
+  if (evidence) {
+    for (const file of ['browser.rgba', 'browser.rgba.json', 'native.rgba', 'native.rgba.json', 'diff.json', 'diff.svg']) {
+      rmSync(join(directory, file), { force: true });
+    }
+  }
   const nativeMismatch = evidence && join(evidence, 'native', encodeURIComponent(golden.id) + '.rgba');
+  await expect(canvas).toHaveAttribute('data-frame-hash', /^sha256:[0-9a-f]{64}$/u);
+  const actualHash = await canvas.getAttribute('data-frame-hash');
   if (actualHash !== golden.hash || (nativeMismatch && existsSync(nativeMismatch))) {
-    const directory = evidence ? join(evidence, browserName, encodeURIComponent(golden.id)) : testInfo.outputPath('frame-diff');
     testInfo.setTimeout(testInfo.timeout + 120_000);
     mkdirSync(directory, { recursive: true });
     const browser = join(directory, 'browser.rgba');
