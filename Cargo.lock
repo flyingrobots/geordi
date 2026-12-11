@@ -418,6 +418,8 @@ dependencies = [
  "bunny-num 0.7.1",
  "num-rational",
  "num-traits",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
