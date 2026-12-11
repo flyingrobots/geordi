@@ -104,7 +104,7 @@ flowchart TD
   SourceMap["scene.geordi.map.json<br/>IR ids to source locations"]
   Receipt["scene.geordi.json.receipt<br/>hashes and ruleset fingerprint"]
   Types["types.ts<br/>typed integration surface"]
-  Browser["Browser Runtime<br/>@flyingrobots/geordi-runtime-webgl"]
+  Browser["Browser Runtime<br/>geordi-raster-wasm"]
   Native["Rust Runtime<br/>geordi-ir + geordi-renderer"]
   Canvas["HTMLCanvasElement<br/>pixel probes"]
   Image["RGBA8 Image Buffer<br/>pixel probes"]
@@ -152,8 +152,8 @@ before drawing.
   version, numeric profile, required feature set, scene metadata, and ordered nodes.
 
 `Runtime Profile`
-: The capabilities a renderer supports. For example, the browser runtime supports the baseline
-  TypeScript feature set. The Rust MVP supports a smaller rectangle-only subset.
+: The capabilities a renderer supports. The browser rectangle harness and native renderer use the
+  same Rust runtime profile.
 
 `Render Fixture`
 : A test/demo bundle containing a manifest, IR artifact, receipt, and pixel probes. Fixtures are
@@ -1379,10 +1379,10 @@ flowchart LR
 
   subgraph Browser["Browser Runtime"]
     BValidate["validateGeordiIr()"]
-    BProfile["GEORDI_WEBGL_RUNTIME_PROFILE"]
-    BPrepare["prepareGeordiIr()"]
-    BDraw["Canvas 2D draw calls"]
-    BProbe["Playwright getImageData()"]
+    BProfile["Stream geordi-raster-wasm"]
+    BPrepare["render_ir(original bytes)"]
+    BDraw["Hash RGBA8 and present with putImageData()"]
+    BProbe["Playwright manifest hash and canvas probes"]
     BMesh["browser bunny wireframe canvas"]
   end
 
@@ -1401,14 +1401,9 @@ flowchart LR
   Mesh --> RMesh
 ```
 
-They are not implemented the same way:
-
-- Browser rectangle and bunny paths draw into `HTMLCanvasElement` instances.
-- Rust rectangle and bunny paths draw into explicit RGBA8 buffers and can show them in native
-  windows.
-- Browser path currently supports a broader TypeScript baseline profile.
-- Rust IR rendering intentionally supports a smaller rectangle-only MVP.
-- The bunny path is a parallel mesh harness, not a general mesh IR runtime.
+The browser and native rectangle paths run the same Rust renderer and hash the same straight
+RGBA8 frame. The browser presents it with Canvas 2D. The native harness can present it in a native
+window. The bunny demo uses its own mesh playback and rendering path in each harness.
 
 They are expected to agree on:
 
