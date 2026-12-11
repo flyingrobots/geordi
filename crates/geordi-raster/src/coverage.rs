@@ -201,7 +201,31 @@ impl Frame {
         rule: FillRule,
         paint: [u8; 4],
     ) -> Result<(), FrameError> {
+        // A single full-frame rectangular contour has full coverage under either rule.
+        if paint[3] == 255 && self.is_full_frame_rectangle(path) {
+            self.fill_opaque([paint[0], paint[1], paint[2]]);
+            return Ok(());
+        }
         self.fill_contours(path.contours(), rule, paint)
+    }
+
+    fn is_full_frame_rectangle(&self, path: &Path) -> bool {
+        let mut contours = path.contours();
+        let Some([a, b, c, d]) = contours.next() else {
+            return false;
+        };
+        let pixel_edge = |coord: i32, extent: usize| {
+            coord % 256 == 0 && usize::try_from(coord / 256) == Ok(extent)
+        };
+        contours.next().is_none()
+            && a.0.raw() == 0
+            && a.1.raw() == 0
+            && pixel_edge(b.0.raw(), self.width())
+            && b.1 == a.1
+            && c.0 == b.0
+            && pixel_edge(c.1.raw(), self.height())
+            && d.0 == a.0
+            && d.1 == c.1
     }
 
     fn fill_contours<'a>(
