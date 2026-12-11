@@ -2,6 +2,21 @@
 
 use bunny_num::FixedQ32_32;
 
+/// Split the decimal significand and optional signed exponent after checking their grammar.
+pub(super) fn decimal_parts(unsigned: &str) -> Option<(&str, &str)> {
+    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
+    let (_, exponent_digits) = sign(exponent);
+    if exponent_digits.is_empty() || !exponent_digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let mut digits = whole.bytes().chain(fraction.bytes());
+    if (whole.is_empty() && fraction.is_empty()) || !digits.all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((mantissa, exponent))
+}
+
 /// Parse a signed decimal with an optional decimal point and base-ten exponent.
 ///
 /// Round once to the nearest Q32.32 raw unit, ties to even. Both signs of zero
@@ -9,19 +24,13 @@ use bunny_num::FixedQ32_32;
 #[must_use]
 pub fn parse_coordinate(text: &str) -> Option<FixedQ32_32> {
     let (negative, unsigned) = sign(text);
-    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
+    let (mantissa, exponent) = decimal_parts(unsigned)?;
     let (exp_negative, exponent) = sign(exponent);
-    if exponent.is_empty() || !exponent.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
     let shift = exponent.bytes().fold(0_i128, |n, b| {
         n.saturating_mul(10).saturating_add(i128::from(b - b'0'))
     });
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let digits = whole.bytes().chain(fraction.bytes());
-    if (whole.is_empty() && fraction.is_empty()) || !digits.clone().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
     let leading = digits.clone().take_while(|&b| b == b'0').count();
     if leading == whole.len() + fraction.len() {
         return Some(FixedQ32_32::from_raw(0));
@@ -62,7 +71,7 @@ pub fn parse_coordinate(text: &str) -> Option<FixedQ32_32> {
         .map(FixedQ32_32::from_raw)
 }
 
-fn sign(text: &str) -> (bool, &str) {
+pub(super) fn sign(text: &str) -> (bool, &str) {
     text.strip_prefix('-').map_or_else(
         || (false, text.strip_prefix('+').unwrap_or(text)),
         |rest| (true, rest),

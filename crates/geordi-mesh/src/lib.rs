@@ -64,6 +64,11 @@ impl ManifestCoordinate {
     /// using software integer arithmetic. The ordering places negative zero immediately below positive zero.
     #[must_use]
     pub fn from_decimal(text: &str) -> Option<Self> {
+        decimal::decimal_parts(decimal::sign(text).1)?;
+        Self::from_validated_decimal(text)
+    }
+
+    fn from_validated_decimal(text: &str) -> Option<Self> {
         let number = Double::from_str_r(text, Round::NearestTiesToEven)
             .ok()?
             .value;
@@ -400,7 +405,7 @@ fn parse_ply_vertices(
         for axis in 0..3 {
             let token = fields[axis];
             position[axis] = parse_position(Some(token), line_number)?;
-            authored[axis] = ManifestCoordinate::from_decimal(token)
+            authored[axis] = ManifestCoordinate::from_validated_decimal(token)
                 .ok_or_else(|| PlyVertexError::new(line_number))?;
         }
         let bounds = manifest_bounds.get_or_insert(ManifestBounds {
@@ -553,6 +558,13 @@ mod tests {
 
     const BUNNY_HASH: &str =
         "sha256:975e7f9b160b4ea15b0e225e21b10828ebcf678df020d2f6a46aa408fdcf5cd6";
+
+    #[test]
+    fn manifest_comparison_rejects_non_decimal_syntax() {
+        for text in ["0x1p0", "1e", "1e+", "1.2.3"] {
+            assert_eq!(super::ManifestCoordinate::from_decimal(text), None);
+        }
+    }
 
     #[test]
     fn manifest_extrema_preserve_signed_zero() {
