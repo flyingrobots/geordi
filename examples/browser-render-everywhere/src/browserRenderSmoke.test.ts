@@ -11,7 +11,7 @@ import {
   RenderFixtureInvalidStrictTextEvidenceCoverageError,
   RenderFixtureInvalidStrictTextEvidenceLineBoxError,
 } from '@flyingrobots/geordi-render-fixture';
-import { GeordiRuntimeUnsupportedProfileError } from '@flyingrobots/geordi-runtime-webgl';
+import { BrowserRectangleRasterError } from './rectangleWasm.js';
 import {
   BrowserHarnessStrictTextFontPackRejectedError,
   BrowserHarnessStrictTextFontReferenceRejectedError,
@@ -238,21 +238,18 @@ function installHashingCrypto(): void {
   });
 }
 
-function makeFixtureFetchText(options: FixtureFetchTextOptions = {}): BrowserHarnessFetchText {
+function fixtureTransport(options: FixtureFetchTextOptions = {}) {
   const fixtureName = options.fixtureName ?? HELLO_PANEL_FIXTURE;
-  const sceneSource = options.sceneSource ?? fixtureSource('scene.geordi.json', fixtureName);
-  const sources = new Map<string, string>([
-    ['fixture.json', fixtureSource('fixture.json', fixtureName)],
-    ['scene.geordi.json', sceneSource],
-  ]);
-
-  return (url: string): Promise<string> => {
-    const source = sources.get(url);
-    if (source === undefined) {
-      throw new BrowserRenderSmokeTestError(url);
-    }
-
-    return Promise.resolve(source);
+  return {
+    fetchText: (url: string) => {
+      expect(url).toBe('fixture.json');
+      return Promise.resolve(fixtureSource('fixture.json', fixtureName));
+    },
+    fetchScene: (url: string) => {
+      expect(url).toBe('scene.geordi.json');
+      const scene = options.sceneSource ?? fixtureSource('scene.geordi.json', fixtureName);
+      return Promise.resolve(new TextEncoder().encode(scene).buffer);
+    },
   };
 }
 
@@ -267,8 +264,8 @@ function makeStrictTextFetchText(sources: ReadonlyMap<string, string>): BrowserH
   };
 }
 
-function sha256ArtifactHash(source: string): Promise<string> {
-  return Promise.resolve(sha256ArtifactHashSync(source));
+function sha256ArtifactHash(bytes: Uint8Array): Promise<string> {
+  return Promise.resolve(`sha256:${createHash('sha256').update(bytes).digest('hex')}`);
 }
 
 function sha256ArtifactHashSync(source: string): string {
@@ -354,7 +351,11 @@ describe('browser render smoke', () => {
         manifestUrl: 'fixture.json',
         sceneUrl: 'scene.geordi.json',
       },
-      fetchText: makeFixtureFetchText(),
+      ...fixtureTransport(),
+      render: (bytes) => {
+        expect(bytes).toEqual(new TextEncoder().encode(fixtureSource('scene.geordi.json', HELLO_PANEL_FIXTURE)));
+        return Promise.resolve(canvas);
+      },
       hashArtifact: sha256ArtifactHash,
     });
 
@@ -362,9 +363,7 @@ describe('browser render smoke', () => {
     expect(result.ir.scene.width).toBe(640);
     expect(result.ir.scene.height).toBe(360);
     expect(result.canvas).toBe(canvas);
-    expect(canvas.width).toBe(640);
-    expect(canvas.height).toBe(360);
-    expect(context.calls.filter((call) => call.name === 'fill')).toHaveLength(8);
+
   });
 
   it('rejects invalid IR with a custom browser harness error', async () => {
@@ -382,7 +381,7 @@ describe('browser render smoke', () => {
           manifestUrl: 'fixture.json',
           sceneUrl: 'scene.geordi.json',
         },
-        fetchText: makeFixtureFetchText({ sceneSource: invalidSceneSource }),
+        ...fixtureTransport({ sceneSource: invalidSceneSource }),
         hashArtifact: sha256ArtifactHash,
       }),
     ).rejects.toBeInstanceOf(BrowserHarnessInvalidIrError);
@@ -409,7 +408,7 @@ describe('browser render smoke', () => {
           manifestUrl: 'fixture.json',
           sceneUrl: 'scene.geordi.json',
         },
-        fetchText: makeFixtureFetchText({ sceneSource: mismatchedSceneSource }),
+        ...fixtureTransport({ sceneSource: mismatchedSceneSource }),
         hashArtifact: sha256ArtifactHash,
       }),
     ).rejects.toBeInstanceOf(RenderFixtureArtifactValidationError);
@@ -419,7 +418,7 @@ describe('browser render smoke', () => {
     expect(context.calls).toHaveLength(0);
   });
 
-  it('rejects unsupported fixture requirements before drawing', async () => {
+  it('propagates a renderer refusal before drawing', async () => {
     const context = new FakeCanvasContext2D();
     const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
     installCanvasDocument(canvas);
@@ -430,10 +429,11 @@ describe('browser render smoke', () => {
           manifestUrl: 'fixture.json',
           sceneUrl: 'scene.geordi.json',
         },
-        fetchText: makeFixtureFetchText({ fixtureName: UNSUPPORTED_STRICT_TEXT_FIXTURE }),
+        ...fixtureTransport({ fixtureName: UNSUPPORTED_STRICT_TEXT_FIXTURE }),
+        render: () => Promise.reject(new BrowserRectangleRasterError('Unsupported profile')),
         hashArtifact: sha256ArtifactHash,
       }),
-    ).rejects.toBeInstanceOf(GeordiRuntimeUnsupportedProfileError);
+    ).rejects.toBeInstanceOf(BrowserRectangleRasterError);
 
     expect(canvas.width).toBe(0);
     expect(canvas.height).toBe(0);
@@ -625,10 +625,11 @@ describe('browser render smoke', () => {
         fixtureUrl,
       },
       fetchText: makeStrictTextFetchText(sources),
+      render: () => Promise.resolve(canvas),
     });
 
     expect(result.canvas).toBe(canvas);
-    expect(result.report.rendererName).toBe('browser-canvas-outline-glyphs');
+    expect(result.report.rendererName).toBe('browser-wasm-outline-glyphs');
     expect(result.report.evidencePackId).toBe('render-everywhere:strict-text:geordi:outline-evidence');
     expect(result.metadata).toMatchObject({
       evidenceHash: sha256ArtifactHashSync(evidenceSource),
@@ -641,7 +642,7 @@ describe('browser render smoke', () => {
       glyphRunHash: sha256CanonicalJson(fixture.glyphRuns),
       lineBoxHash: sha256CanonicalJson(fixture.lineBoxes),
       positionEncoding: 'geordi-fixed-26.6/1',
-      rendererName: 'browser-canvas-outline-glyphs',
+      rendererName: 'browser-wasm-outline-glyphs',
       semanticTextAffectsPixels: false,
       semanticTextRole: 'non-rendering metadata; pixels follow glyph evidence',
       semanticTextSource: 'GEORDI',
@@ -671,11 +672,12 @@ describe('browser render smoke', () => {
         fixtureUrl,
       },
       fetchText: makeStrictTextFetchText(sources),
+      render: () => Promise.resolve(canvas),
     });
     const native = nativeStrictTextMetadata();
 
     expect(native.rendererName).toBe('rust-software-outline-glyphs');
-    expect(browser.metadata.rendererName).toBe('browser-canvas-outline-glyphs');
+    expect(browser.metadata.rendererName).toBe('browser-wasm-outline-glyphs');
     expect(native).toMatchObject(browserStrictTextParityFields(browser.metadata));
     expect(native.smoke).toBe('passed');
   }, 30_000);

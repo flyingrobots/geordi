@@ -104,7 +104,7 @@ flowchart TD
   SourceMap["scene.geordi.map.json<br/>IR ids to source locations"]
   Receipt["scene.geordi.json.receipt<br/>hashes and ruleset fingerprint"]
   Types["types.ts<br/>typed integration surface"]
-  Browser["Browser Runtime<br/>@flyingrobots/geordi-runtime-webgl"]
+  Browser["Browser Runtime<br/>geordi-raster-wasm"]
   Native["Rust Runtime<br/>geordi-ir + geordi-renderer"]
   Canvas["HTMLCanvasElement<br/>pixel probes"]
   Image["RGBA8 Image Buffer<br/>pixel probes"]
@@ -152,8 +152,8 @@ before drawing.
   version, numeric profile, required feature set, scene metadata, and ordered nodes.
 
 `Runtime Profile`
-: The capabilities a renderer supports. For example, the browser runtime supports the baseline
-  TypeScript feature set. The Rust MVP supports a smaller rectangle-only subset.
+: The capabilities a renderer supports. The browser rectangle harness and native renderer use the
+  same Rust runtime profile.
 
 `Render Fixture`
 : A test/demo bundle containing a manifest, IR artifact, receipt, and pixel probes. Fixtures are
@@ -674,31 +674,8 @@ The browser rendering path uses:
 
 - `@flyingrobots/geordi-core` for IR validation and shared domain types
 - `@flyingrobots/geordi-render-fixture` for fixture manifests and pixel probes
-- `@flyingrobots/geordi-runtime-webgl` for rendering into an `HTMLCanvasElement`
-- `examples/browser-render-everywhere` as the demo harness
-
-Despite the package name, the current implementation is a Canvas 2D proof-of-concept. It prepares
-Geordi IR into runtime nodes, then draws the rectangle proof using a 2D canvas context. The strict
-text browser demo is a separate fixture mode that draws committed outline evidence with Canvas path
-commands. WebGL shaders are planned later.
-
-```mermaid
-flowchart TD
-  Manifest["fixture.json"]
-  Scene["scene.geordi.json"]
-  Fetch["Browser harness fetchText()"]
-  Json["canonicalJsonPort.parse()"]
-  ManifestParse["parseRenderFixtureManifest()"]
-  IrValidate["validateGeordiIr()"]
-  Profile["assertSupportedRuntimeProfile()"]
-  Prepare["prepareGeordiIr()<br/>IR -> PreparedGeordiScene"]
-  Canvas["GeordiWebGLRenderer<br/>Canvas 2D today"]
-  Mount["DOM shell mounts canvas"]
-  Probe["Playwright pixel probes"]
-
-  Manifest --> Fetch --> ManifestParse
-  Scene --> Fetch --> Json --> IrValidate --> Profile --> Prepare --> Canvas --> Mount --> Probe
-```
+- `geordi-raster-wasm` for canonical rectangle rendering
+- `examples/browser-render-everywhere` for presenting and hashing the returned frame
 
 The strict text browser path is deliberately outside `scene.geordi.json` until the text proof
 graduates into core IR:
@@ -727,89 +704,27 @@ sequenceDiagram
   Gate->>Page: assert no fillText/strokeText/measureText/FontFace calls
 ```
 
-### Browser Runtime Classes
-
-```mermaid
-classDiagram
-  class GeordiIr {
-    +irVersion
-    +numericProfile
-    +requires
-    +scene
-    +nodes
-  }
-
-  class PreparedGeordiScene {
-    +version
-    +meta
-    +canvas
-    +nodes
-    +tokens
-  }
-
-  class PreparedGeordiNode {
-    +id
-    +type
-    +bounds
-    +style
-    +static
-  }
-
-  class GeordiWebGLRenderer {
-    -canvas: HTMLCanvasElement
-    -ctx: CanvasRenderingContext2D
-    +renderPreparedScene(scene)
-    +render(scene)
-    +getCanvas()
-    +getContext()
-  }
-
-  class BrowserRenderFixtureResult {
-    +canvas
-    +ir
-    +manifest
-  }
-
-  GeordiIr --> PreparedGeordiScene : prepareGeordiIr()
-  PreparedGeordiScene --> PreparedGeordiNode : contains
-  PreparedGeordiScene --> GeordiWebGLRenderer : renderPreparedScene()
-  GeordiWebGLRenderer --> BrowserRenderFixtureResult : canvas
-```
-
-### Browser Render Sequence
+### Browser rectangle rendering
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  participant Page as Browser Page
-  participant Harness as browserRenderSmoke.ts
-  participant Fixture as Render Fixture
-  participant Core as geordi-core
-  participant Runtime as runtime-webgl
+  participant Page as Browser harness
+  participant Fixture as Hello-panel fixture
+  participant Wasm as geordi-raster-wasm
   participant Canvas as Canvas 2D
-  participant Gate as Playwright Gate
-
-  Page->>Harness: renderBrowserFixture()
-  Harness->>Fixture: fetch fixture.json
-  Harness->>Fixture: fetch scene.geordi.json
-  Harness->>Core: parse and validate IR
-  Harness->>Runtime: renderGeordiToCanvas(ir)
-  Runtime->>Runtime: assertSupportedRuntimeProfile(ir)
-  Runtime->>Runtime: prepareGeordiIr(ir)
-  Runtime->>Canvas: draw prepared nodes
-  Runtime-->>Harness: HTMLCanvasElement
-  Harness-->>Page: mount canvas
-  Gate->>Canvas: sample exact RGBA pixels
-  Gate->>Fixture: compare against pixelProbes
+  participant Gate as Chromium
+  Page->>Fixture: Fetch manifest and original IR bytes
+  Page->>Page: Validate IR and artifact hash
+  Page->>Wasm: instantiateStreaming, allocate and copy raw bytes
+  Page->>Wasm: render_ir
+  Wasm-->>Page: Dimensions and straight RGBA8 bytes
+  Page->>Page: Compute canonical frame hash
+  Page->>Canvas: putImageData and set data-frame-hash
+  Gate->>Canvas: Check manifest hash, dimensions and exact pixel probes
 ```
 
-The browser gate checks:
-
-- the page loads
-- exactly one Geordi canvas exists
-- canvas dimensions match the fixture manifest
-- output is nonblank
-- every fixture pixel probe matches exact RGBA bytes
+The page displays an error if the WebAssembly module fails to load. Strict text and bunny rendering
+use their own paths.
 
 ### Browser Bunny Mesh Path
 
@@ -1464,10 +1379,10 @@ flowchart LR
 
   subgraph Browser["Browser Runtime"]
     BValidate["validateGeordiIr()"]
-    BProfile["GEORDI_WEBGL_RUNTIME_PROFILE"]
-    BPrepare["prepareGeordiIr()"]
-    BDraw["Canvas 2D draw calls"]
-    BProbe["Playwright getImageData()"]
+    BProfile["Stream geordi-raster-wasm"]
+    BPrepare["render_ir(original bytes)"]
+    BDraw["Hash RGBA8 and present with putImageData()"]
+    BProbe["Playwright manifest hash and canvas probes"]
     BMesh["browser bunny wireframe canvas"]
   end
 
@@ -1486,14 +1401,9 @@ flowchart LR
   Mesh --> RMesh
 ```
 
-They are not implemented the same way:
-
-- Browser rectangle and bunny paths draw into `HTMLCanvasElement` instances.
-- Rust rectangle and bunny paths draw into explicit RGBA8 buffers and can show them in native
-  windows.
-- Browser path currently supports a broader TypeScript baseline profile.
-- Rust IR rendering intentionally supports a smaller rectangle-only MVP.
-- The bunny path is a parallel mesh harness, not a general mesh IR runtime.
+The browser and native rectangle paths run the same Rust renderer and hash the same straight
+RGBA8 frame. The browser presents it with Canvas 2D. The native harness can present it in a native
+window. The bunny demo uses its own mesh playback and rendering path in each harness.
 
 They are expected to agree on:
 

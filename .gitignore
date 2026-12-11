@@ -51,3 +51,6 @@ lerna-debug.log*
 .temp/
 .turbo/
 .typecheck-gate-*/
+
+# Release raster module staged for Vite
+/examples/browser-render-everywhere/public/geordi_raster_wasm.wasm

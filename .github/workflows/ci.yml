@@ -45,9 +45,19 @@ jobs:
           node scripts/check-raster-mir.mjs
           cargo clippy -p geordi-raster --all-targets -- -D warnings
           cargo clippy -p geordi-raster --target wasm32-unknown-unknown -- -D warnings
-          node --test scripts/check-no-float.test.mjs
-          cargo test -p geordi-raster
+          node --test scripts/check-no-float.test.mjs scripts/check-frame-hashes.test.mjs scripts/native-frame-hashes.test.mjs
+          cargo build --locked -p native-render-everywhere
+          node scripts/native-frame-hashes.mjs > "$RUNNER_TEMP/frame-hashes"
+          node scripts/check-frame-hashes.mjs < "$RUNNER_TEMP/frame-hashes"
+          cargo test --locked -p geordi-raster -p geordi-renderer
           cargo build -p geordi-raster --target wasm32-unknown-unknown
+          cargo test --locked -p geordi-raster-wasm
+
+      - name: Build browser raster WASM and enforce its size budget
+        run: |
+          pnpm build:wasm
+          node --test scripts/stage-raster-wasm.test.mjs
+          node --test crates/geordi-raster-wasm/abi.test.mjs
 
       # Compares every public contract of this commit with its base: the merge base with the pull
       # request's base branch, or the previous tip on a push. Fails closed. See docs/contract-gate.md.
@@ -59,7 +69,7 @@ jobs:
         run: node scripts/contract-gate.mjs --base-ref "$CONTRACT_GATE_BASE_REF"
 
       - name: Install Playwright browsers
-        run: pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install --with-deps chromium
+        run: pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install --with-deps chromium firefox webkit
 
       - name: Lint
         run: pnpm lint
@@ -114,6 +124,9 @@ jobs:
       # adapter is reported as software-probed and must still match the CPU oracle frame digest.
       - name: Run the native wgpu offscreen proof (typed refusal without an adapter)
         run: pnpm test:bijou-gpu:native
+
+      - name: Test the native Bijou window and headless display refusal
+        run: cargo test --locked -p geordi-bijou-window
 
       - name: Verify native strict text smoke gate (geordi fixture)
         run: cargo run -p native-render-everywhere -- --strict-text-smoke fixtures/render-everywhere/strict-text/geordi.strict-text.geordi.json
