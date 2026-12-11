@@ -56,13 +56,41 @@ fn mean_positive(lo: &Fraction, hi: &Fraction, side: &Fraction) -> Fraction {
     }
 }
 
-fn add_boundary(cells: &mut [Fraction], first: i64, x0: &Fraction, x1: &Fraction, dy: &Fraction) {
+#[derive(Clone, Default)]
+struct Cell {
+    // Difference of full-column signed heights, summed in the row sweep.
+    cover: Fraction,
+    // Integrated area of boundaries that actually cross this pixel.
+    area: Fraction,
+}
+
+fn column_offset(index: Fraction, first: i64, length: usize) -> usize {
+    (index.to_integer() - first)
+        .to_usize()
+        .unwrap_or(0)
+        .min(length)
+}
+
+fn add_boundary(cells: &mut [Cell], first: i64, x0: &Fraction, x1: &Fraction, dy: &Fraction) {
     let (lo, hi) = (min(x0, x1), max(x0, x1));
-    // The difference of two positive parts is x clamped to the pixel width.
-    let mut left = mean_positive(lo, hi, &integer(first * 256));
-    for (column, cell) in (first + 1..).zip(cells) {
+    let start = column_offset((lo / integer(256)).floor(), first, cells.len());
+    let end = column_offset((hi / integer(256)).ceil(), first, cells.len());
+    // Every column wholly left of this boundary receives the full band's
+    // height. Two difference updates cover that run, even for off-frame edges.
+    if start > 0 {
+        cells[0].cover += dy;
+        if let Some(after) = cells.get_mut(start) {
+            after.cover -= dy;
+        }
+    }
+    if start == end {
+        return;
+    }
+    let first_cell = first + i64::try_from(start).unwrap_or_default();
+    let mut left = mean_positive(lo, hi, &integer(first_cell * 256));
+    for (column, cell) in (first_cell + 1..).zip(&mut cells[start..end]) {
         let right = mean_positive(lo, hi, &integer(column * 256));
-        *cell += (&left - &right) * dy;
+        cell.area += (&left - &right) * dy;
         left = right;
     }
 }
@@ -98,7 +126,7 @@ fn accumulate_band(
     top: &Fraction,
     bottom: &Fraction,
     first: i64,
-    cells: &mut [Fraction],
+    cells: &mut [Cell],
 ) {
     let middle = (top + bottom) / integer(2);
     let mut crossings: Vec<_> = active
@@ -155,10 +183,10 @@ impl Frame {
             .filter_map(|(a, b)| Edge::new(a, b))
             .collect();
         let width = usize::try_from(end - first).map_err(|_| FrameError::BufferTooLarge)?;
-        let mut cells = vec![Fraction::zero(); width];
+        let mut cells = vec![Cell::default(); width];
         let mut bytes = vec![0; width];
         for row in top..bottom {
-            cells.fill(Fraction::zero());
+            cells.fill(Cell::default());
             let y = row * 256;
             let active: Vec<_> = edges
                 .iter()
@@ -168,7 +196,10 @@ impl Frame {
             for band in cuts.windows(2) {
                 accumulate_band(&active, &band[0], &band[1], first, &mut cells);
             }
-            for (byte, area) in bytes.iter_mut().zip(&cells) {
+            let mut cover = Fraction::zero();
+            for (byte, cell) in bytes.iter_mut().zip(&cells) {
+                cover += &cell.cover;
+                let area = &cover * integer(256) + &cell.area;
                 let value = (area * integer(255) + integer(32768)) / integer(65536);
                 *byte = value
                     .to_integer()

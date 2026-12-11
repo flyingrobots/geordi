@@ -56,3 +56,9 @@ For cell area A in squared raw units, coverage is
 floor(255 × A / 65536 + 1/2). Apply these bytes with the opaque frame's
 source-over span operation. Reversing or cyclically rotating a contour
 preserves the resulting bytes.
+
+A cell can store two signed quantities: a difference in band height for
+fully covered columns and a partial area for boundaries crossing the cell.
+Prefix-sum the height differences across the row. The final cell area is
+the partial area plus 256 times the running height. An edge outside the
+right side can still contribute full-column height inside the frame.
