@@ -27,16 +27,14 @@ job is to move as much rendering intent as possible into explicit, reviewable ar
 
 ## North-Star Claim
 
-Given the same Geordi artifact, the same declared assets, and a renderer that supports the artifact's
-feature profile, Geordi should make cross-runtime rendering behavior explainable and testable.
+A declared rendering profile fixes the arithmetic, coverage, compositing and conversion to
+canonical pixels. Given the same artifact, viewport, assets and profile, each conforming backend
+must produce byte-identical RGBA8 output. A backend unable to satisfy the profile must report that
+failure explicitly. The planned HTML and CSS subset will have to meet the same requirement.
 
-The compliance shape is:
-
-```text
-pixels = render(ir, viewport, assetPack, runtimeProfile)
-```
-
-where each input is explicit, versioned, and validated.
+The profile defines correctness. A simple reference implementation, language-independent vectors,
+and differential tests let implementers check it. Matching one fixture's frame hash establishes
+agreement for that input. See the [ratified render law](docs/design/2026-11-render-law.md#decision).
 
 ## What Geordi Is
 
@@ -77,6 +75,7 @@ Geordi grows by claims, not by wishful API surface.
 | Layer | Status | Claim |
 | --- | --- | --- |
 | Rectangle render-everywhere | Complete | One `geordi-ir/1` artifact renders through browser and native harnesses with exact rectangle pixel probes. |
+| Whole-frame profile parity | In progress | Compare canonical frame hashes across implementations for the same fixture and declared profile. The rectangle probe, mesh metadata and strict-text probe gates retain their individual scopes. |
 | Stanford bunny mesh | Complete | One content-addressed PLY asset and descriptor load in browser and native harnesses with shared identity and sampled-frame metadata. |
 | Strict positioned glyph-run text | Complete | Text proof uses positioned glyph evidence and content-addressed font assets outside core IR, with browser/native validation and coarse proof gates. 100-slice DAG complete; fixture, receipt, and CI gates finalized. |
 | Generated common contracts | Required drift correction | Shared serialized DTOs move from handwritten mirrors to Wesley/common-type generation. |
@@ -139,12 +138,14 @@ Every new rendering claim should answer:
 
 If the answer is unclear, the feature is not ready to become a public Geordi claim.
 
-## Near-Term Direction
+## Render milestones
 
-The next credible work is:
+The [roadmap](https://github.com/flyingrobots/geordi/issues/149) tracks the work and its dependencies.
 
-1. Finish the strict positioned glyph-run validation and rendering ladder.
-2. Add stable strict text diagnostic identities.
-3. Add shared TypeScript/Rust conformance fixtures.
-4. Implement Wesley/common-type generation for shared serialized DTOs.
-5. Keep broad text, shaping, raster, and WASM work behind explicit profiles and design documents.
+- [Record the render law](https://github.com/flyingrobots/geordi/issues/77)
+- [Native deterministic rasterization](https://github.com/flyingrobots/geordi/issues/80)
+- [Browser frame hashes](https://github.com/flyingrobots/geordi/issues/95)
+- [Deterministic text](https://github.com/flyingrobots/geordi/issues/107)
+- [Echo scenes](https://github.com/flyingrobots/geordi/issues/113)
+- [Stanford bunny frame-hash parity](https://github.com/flyingrobots/geordi/issues/130)
+- [First deterministic HTML page](https://github.com/flyingrobots/geordi/issues/134)
