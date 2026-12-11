@@ -26,7 +26,7 @@ import {
   type RenderFixtureStrictTextFixtureManifest,
   type RenderFixtureStrictTextFixtureManifestIssue,
 } from '@flyingrobots/geordi-render-fixture';
-import { renderGeordiToCanvas } from '@flyingrobots/geordi-runtime-webgl';
+import { renderRectangleWasm } from './rectangleWasm.js';
 import {
   renderStrictTextOutlineGlyphsToCanvas,
   type BrowserStrictTextOutlineRenderResult,
@@ -103,13 +103,14 @@ export type BrowserHarnessFetch = (
 
 export type BrowserHarnessFetchText = (url: string) => Promise<string>;
 
-export type BrowserHarnessRenderer = (ir: GeordiIr) => HTMLCanvasElement;
+export type BrowserHarnessRenderer = (bytes: Uint8Array<ArrayBuffer>) => Promise<HTMLCanvasElement>;
 
-export type BrowserHarnessArtifactHasher = (source: string) => Promise<string>;
+export type BrowserHarnessArtifactHasher = (bytes: Uint8Array<ArrayBuffer>) => Promise<string>;
 
 export interface BrowserRenderFixtureOptions {
   readonly assets: BrowserRenderFixtureAssets;
   readonly fetchText: BrowserHarnessFetchText;
+  readonly fetchScene: (url: string) => Promise<ArrayBuffer>;
   readonly hashArtifact?: BrowserHarnessArtifactHasher;
   readonly jsonPort?: JsonPort;
   readonly render?: BrowserHarnessRenderer;
@@ -251,14 +252,15 @@ export function createBrowserFetchText(
 
 export async function loadBrowserRenderFixture(
   options: BrowserRenderFixtureOptions,
-): Promise<Readonly<Omit<BrowserRenderFixtureResult, 'canvas'>>> {
+): Promise<Readonly<Omit<BrowserRenderFixtureResult, 'canvas'> & { bytes: Uint8Array<ArrayBuffer> }>> {
   const jsonPort = options.jsonPort ?? canonicalJsonPort;
   const hashArtifact = options.hashArtifact ?? sha256ArtifactHash;
   const manifestSource = await options.fetchText(options.assets.manifestUrl);
   const manifest = parseRenderFixtureManifest(manifestSource, jsonPort);
-  const sceneSource = await options.fetchText(options.assets.sceneUrl);
+  const bytes = new Uint8Array(await options.fetchScene(options.assets.sceneUrl));
+  const sceneSource = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const ir = assertBrowserHarnessGeordiIr(jsonPort.parse(sceneSource));
-  const artifactHash = await hashArtifact(sceneSource);
+  const artifactHash = await hashArtifact(bytes);
 
   assertRenderFixtureArtifact({
     artifactHash,
@@ -266,18 +268,19 @@ export async function loadBrowserRenderFixture(
     manifest,
   });
 
-  return { ir, manifest };
+  return { ir, manifest, bytes };
 }
 
 export async function renderBrowserFixture(
   options: BrowserRenderFixtureOptions,
 ): Promise<BrowserRenderFixtureResult> {
   const loaded = await loadBrowserRenderFixture(options);
-  const render = options.render ?? renderGeordiToCanvas;
+  const render = options.render ?? renderRectangleWasm;
 
   return {
-    ...loaded,
-    canvas: render(loaded.ir),
+    ir: loaded.ir,
+    manifest: loaded.manifest,
+    canvas: await render(loaded.bytes),
   };
 }
 
@@ -431,9 +434,9 @@ function assertBrowserHarnessGeordiIr(value: JsonValue): GeordiIr {
   throw new BrowserHarnessInvalidIrError(result.issues);
 }
 
-async function sha256ArtifactHash(source: string): Promise<string> {
+async function sha256ArtifactHash(source: string | Uint8Array<ArrayBuffer>): Promise<string> {
   try {
-    const bytes = new TextEncoder().encode(source);
+    const bytes = typeof source === 'string' ? new TextEncoder().encode(source) : source;
     const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
 
     return `sha256:${hexFromBytes(new Uint8Array(digest))}`;
