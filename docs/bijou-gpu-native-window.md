@@ -28,9 +28,9 @@ swapchain and converts sRGB code values to linear light when the swapchain itsel
 encoding. Platform rounding of the requested window size can leave an additional margin, which
 also uses the default background.
 
-After the first successful presentation submission, stdout reports one JSON object with the prepared-buffer and
-offscreen-frame SHA-256 digests, shader digest, adapter name, backend, physical surface dimensions
-and scale factor. Submission confirms that wgpu accepted the presentation request. Physical display of the frame is unobserved. The hash source is `offscreen-target`. On the fixture above:
+After the first successful presentation submission and each successful resize or scale-change submission, stdout reports one JSON object with the prepared-buffer and
+offscreen-frame SHA-256 digests, shader digest, adapter name, backend, physical surface dimensions,
+display scale factor, present mode and visible grid extent in physical pixels. Submission confirms that wgpu accepted the presentation request. Physical display of the frame is unobserved. The hash source is `offscreen-target`. On the fixture above:
 
 | Field | SHA-256 |
 | --- | --- |
@@ -39,7 +39,26 @@ and scale factor. Submission confirms that wgpu accepted the presentation reques
 
 The first receipt records a presentation submission that returned without a scoped GPU error. The host requests one follow-up redraw so the next acquisition can detect a lost or outdated surface. Desktop composition is outside the receipt boundary.
 
-The window is fixed-size and handles close and redraw events. An outdated surface is reconfigured;
+The window can resize. For a supported physical size, the resize handler configures the
+surface and immediately attempts presentation. A timeout, lost or outdated surface schedules
+a retry. Only a successful submission emits a receipt. A scale change schedules a redraw. A paired native resize supplies the new physical size.
+If the size stays unchanged, the scheduled redraw reads the committed inner size and applies
+the new scale factor.
+The cell width and height remain the glyph pack's physical pixel dimensions at every
+scale. The visible column count is the lesser of the file width and the surface width
+divided by the cell width, rounded down. Apply the same rule to rows. The grid remains at
+the upper left. The shader copies visible cell pixels one-to-one and paints the rest
+of the surface with the canonical background. A surface smaller than one cell shows only
+background. A zero width or height suspends configuration and presentation until both
+dimensions are positive. The host constrains the window to the device texture limit and
+waits through any transient oversized event. Minimized and occluded windows skip acquisition.
+
+The receipt fields `surfaceWidthPx`, `surfaceHeightPx`, `visibleGridWidthPx`,
+`visibleGridHeightPx`, `scaleFactor`, `adapter`, and `presentMode` describe the
+submitted window frame. The file's grid and offscreen proof digest stay constant through
+these placement changes.
+
+An outdated surface is reconfigured;
 a lost surface is recreated before configuration. A repeated failure during that recovery exits
 with `GEORDI_E_BIJOU_RENDERER_FAULT`. If the display cannot open, stderr reports
 `GEORDI_E_BIJOU_DISPLAY_UNAVAILABLE` and the process exits 1. See the
