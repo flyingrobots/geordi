@@ -19,8 +19,8 @@ test('implicit floating-point addition fails the raster Clippy policy', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'geordi-raster-lint-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, 'src');
-  mkdirSync(source);
-  const lib = readFileSync(join(root, 'crates/geordi-raster/src/lib.rs'), 'utf8');
+  cpSync(join(root, 'crates/geordi-raster/src'), source, { recursive: true });
+  const lib = readFileSync(join(source, 'lib.rs'), 'utf8');
   const probe = 'pub fn offset(raw: i32) -> i32 { (0.5 + if raw > 0 { 1.5 } else { 2.5 }) as i32 }';
   cpSync(join(root, 'rust-toolchain.toml'), join(dir, 'rust-toolchain.toml'));
   writeFileSync(join(dir, 'Cargo.toml'), '[package]\nname="raster-lint-probe"\nversion="0.0.0"\nedition="2024"\n[dependencies]\nbunny-num="=0.6.0"\n');
