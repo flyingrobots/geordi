@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Run a command inside Geordi's guarded development image."""
+import json
+import os
+from pathlib import Path
+import sys
+
+
+def main():
+    repo = Path(__file__).resolve().parents[1]
+    runner = os.environ.get("DEVRUN") or str(Path.home() / "git/devcontainers/bin/devrun")
+    if not os.access(runner, os.X_OK):
+        sys.exit("Install the shared devcontainers runner or set DEVRUN to its executable path.")
+    with (repo / ".devcontainer/devcontainer.json").open() as config:
+        image = json.load(config)["image"]
+
+    args = sys.argv[1:]
+    end = args.index("--") if "--" in args else len(args)
+    options, command = args[:end], args[end + 1:]
+    if not any(option.split("=", 1)[0] in ("--commit", "--history", "--worktree") for option in options):
+        options.insert(0, "--worktree")
+
+    # The devrun environment is isolated from the host. Apply the build limit inside its command.
+    if command:
+        command = ["bash", "-c", 'export CARGO_BUILD_JOBS=2; "$@"', "geordi-dev", *command]
+    os.execv(runner, [runner, "geordi", str(repo), "--image", image, *options, "--", *command])
+
+
+if __name__ == "__main__":
+    main()
