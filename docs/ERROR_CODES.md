@@ -803,7 +803,9 @@ is the `code` of a `geordi.contract_api.error` JSON line on stderr.
 ### `GEORDI_W_PROP_OVERRIDDEN`
 
 **Severity**: Warning
-**Message**: Property value overridden by later directive
+**Message**: An explicit node directive geometry value overrides a different JSON prop.
+The directive wins for `x`, `y`, `width`, and `height`. Matching values produce no warning.
+The diagnostic includes `details.nodeId` and `details.property`.
 **Fix**: Remove duplicate property definitions
 
 ### `GEORDI_W_BINARY_PACK_NOT_IMPLEMENTED`
