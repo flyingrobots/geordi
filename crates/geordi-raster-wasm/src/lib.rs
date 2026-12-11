@@ -61,9 +61,9 @@ fn render(bytes: &[u8]) -> Result<Frame, Status> {
     }
     let image = render_geordi_to_image(&ir).map_err(|error| {
         let source = error.source();
-        if source.is_some_and(|cause| cause.is::<GeordiIrValidationError>()) {
+        if source.is_some_and(<dyn Error>::is::<GeordiIrValidationError>) {
             Status::InvalidIr
-        } else if source.is_some_and(|cause| cause.is::<GeordiRuntimeUnsupportedProfileError>()) {
+        } else if source.is_some_and(<dyn Error>::is::<GeordiRuntimeUnsupportedProfileError>) {
             Status::UnsupportedProfile
         } else if error.unsupported_node().is_some() {
             Status::UnsupportedNode
@@ -76,6 +76,7 @@ fn render(bytes: &[u8]) -> Result<Frame, Status> {
 }
 
 /// Replace the writable input buffer with `len` zero bytes and invalidate the prior frame.
+#[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn alloc_input(len: usize) -> Status {
     STATE.with_borrow_mut(|state| {
@@ -90,6 +91,7 @@ pub extern "C" fn alloc_input(len: usize) -> Status {
 }
 
 /// Writable linear-memory address for the allocated input, or null for an empty buffer.
+#[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn input_ptr() -> *mut u8 {
     STATE.with_borrow_mut(|state| {
@@ -102,6 +104,7 @@ pub extern "C" fn input_ptr() -> *mut u8 {
 }
 
 /// Render the initialized prefix of the current input and replace the prior result.
+#[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn render_ir(len: usize) -> Status {
     STATE.with_borrow_mut(|state| {
@@ -120,18 +123,21 @@ pub extern "C" fn render_ir(len: usize) -> Status {
 }
 
 /// Width of the last successful frame, or zero.
+#[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn frame_width() -> usize {
     STATE.with_borrow(|state| state.frame.as_ref().map_or(0, |f| f.image.width()))
 }
 
 /// Height of the last successful frame, or zero.
+#[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn frame_height() -> usize {
     STATE.with_borrow(|state| state.frame.as_ref().map_or(0, |f| f.image.height()))
 }
 
 /// Read-only straight RGBA8 address, or null.
+#[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn frame_bytes() -> *const u8 {
     STATE.with_borrow(|state| {
@@ -143,12 +149,14 @@ pub extern "C" fn frame_bytes() -> *const u8 {
 }
 
 /// Byte size of the last successful frame, or zero.
+#[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn frame_bytes_len() -> usize {
     STATE.with_borrow(|state| state.frame.as_ref().map_or(0, |f| f.image.rgba().len()))
 }
 
 /// Read-only ASCII frame hash address, or null.
+#[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn frame_hash() -> *const u8 {
     STATE.with_borrow(|state| {
@@ -160,6 +168,7 @@ pub extern "C" fn frame_hash() -> *const u8 {
 }
 
 /// Byte size of the frame hash, or zero.
+#[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn frame_hash_len() -> usize {
     STATE.with_borrow(|state| state.frame.as_ref().map_or(0, |f| f.hash.len()))

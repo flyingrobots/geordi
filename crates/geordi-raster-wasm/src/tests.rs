@@ -18,8 +18,7 @@ fn assert_empty_frame() {
 }
 
 #[test]
-fn hello_panel_matches_manifest_and_invalidates_on_failure()
--> Result<(), Box<dyn std::error::Error>> {
+fn hello_panel_matches_manifest_and_invalidates_on_failure() -> Result<(), Box<dyn Error>> {
     let manifest: Value = serde_json::from_str(MANIFEST)?;
     let golden = manifest
         .as_array()
