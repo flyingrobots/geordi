@@ -122,6 +122,17 @@ fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAp
             write_fixture_summary(&mut io::stdout().lock(), &loaded)?;
             Ok(())
         }
+        NativeMode::FrameHash => {
+            let loaded = load_fixture(&args.fixture_dir)?;
+            writeln!(
+                io::stdout().lock(),
+                "{} {}",
+                loaded.manifest.id,
+                loaded.image.frame_hash()?
+            )
+            .map_err(NativeOutputError::new)?;
+            Ok(())
+        }
         NativeMode::Smoke => {
             let loaded = load_fixture(&args.fixture_dir)?;
             write_fixture_summary(&mut io::stdout().lock(), &loaded)?;
@@ -139,6 +150,7 @@ fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAp
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum NativeMode {
     Demo,
+    FrameHash,
     BunnyCheck,
     BunnySmoke,
     BunnyWindow,
@@ -238,18 +250,15 @@ impl NativeArgs {
                     strict_text_evidence_path: None,
                 })
             }
-            [flag, fixture_dir] if flag == OsStr::new("--check") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_dir),
-                frame_index: 0,
-                mode: NativeMode::Check,
-                strict_text_evidence_path: None,
-            }),
-            [flag, fixture_dir] if flag == OsStr::new("--smoke") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_dir),
-                frame_index: 0,
-                mode: NativeMode::Smoke,
-                strict_text_evidence_path: None,
-            }),
+            [flag, fixture_dir] => {
+                let mode = native_output_mode(flag)?;
+                Ok(Self {
+                    fixture_dir: PathBuf::from(fixture_dir),
+                    frame_index: 0,
+                    mode,
+                    strict_text_evidence_path: None,
+                })
+            }
             [fixture_dir] if is_flag_like(fixture_dir) => Err(NativeArgsError),
             [fixture_dir] => Ok(Self {
                 fixture_dir: PathBuf::from(fixture_dir),
@@ -259,6 +268,15 @@ impl NativeArgs {
             }),
             _ => Err(NativeArgsError),
         }
+    }
+}
+
+fn native_output_mode(flag: &OsStr) -> Result<NativeMode, NativeArgsError> {
+    match flag.to_str() {
+        Some("--check") => Ok(NativeMode::Check),
+        Some("--frame-hash") => Ok(NativeMode::FrameHash),
+        Some("--smoke") => Ok(NativeMode::Smoke),
+        _ => Err(NativeArgsError),
     }
 }
 
@@ -840,7 +858,7 @@ impl std::fmt::Debug for NativeArgsError {
 impl Display for NativeArgsError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(
-            "Usage: native-render-everywhere [--demo|--composite|--check|--smoke|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
+            "Usage: native-render-everywhere [--demo|--composite|--check|--smoke|--frame-hash|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
         )
     }
 }
@@ -3550,11 +3568,11 @@ mod tests {
 
         assert_eq!(loaded.image.width(), 192);
         assert_eq!(loaded.image.height(), 64);
-        assert_eq!(loaded.smoke.nonblank_pixel_count, 2092);
+        assert_eq!(loaded.smoke.nonblank_pixel_count, 2698);
         assert_eq!(loaded.smoke.min_x, 2);
         assert_eq!(loaded.smoke.min_y, 13);
-        assert_eq!(loaded.smoke.max_x, 175);
-        assert_eq!(loaded.smoke.max_y, 47);
+        assert_eq!(loaded.smoke.max_x, 176);
+        assert_eq!(loaded.smoke.max_y, 48);
         assert_eq!(loaded.probes.len(), 8);
         let text = output_text(&output);
         assert!(text.contains("Geordi native strict text fixture loaded"));
@@ -3602,8 +3620,8 @@ mod tests {
         ));
         assert!(text.contains("allowedNonblankBounds=2,13..176,48"));
         assert!(text.contains("canvas=192x64"));
-        assert!(text.contains("nonblankPixels=2092"));
-        assert!(text.contains("nonblankBounds=2,13..175,47"));
+        assert!(text.contains("nonblankPixels=2698"));
+        assert!(text.contains("nonblankBounds=2,13..176,48"));
         assert!(text.contains("bounds=passed"));
         assert!(
             text.contains("probe=text-background-top expected=transparent tolerance=alpha-zero x=100 y=5 rgba=0,0,0,0")

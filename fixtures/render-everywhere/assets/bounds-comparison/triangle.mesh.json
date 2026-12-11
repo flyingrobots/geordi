@@ -1,0 +1,39 @@
+{
+  "assetPath": "triangle.ply",
+  "assetVersion": "geordi-mesh-asset/1",
+  "bounds": {
+    "min": [
+      -0.0943643,
+      0,
+      0
+    ],
+    "max": [
+      0.0609346,
+      1,
+      1
+    ]
+  },
+  "counts": {
+    "vertices": 3,
+    "faces": 1
+  },
+  "faceProperty": "vertex_indices",
+  "format": {
+    "encoding": "ascii",
+    "kind": "ply",
+    "version": "1.0"
+  },
+  "id": "render-everywhere:bounds-comparison",
+  "meshProfile": "geordi-ascii-ply-triangle-mesh/1",
+  "sha256": "sha256:066a8d8627835a012b7b6fba82a2b5a87b664ec617cf4d921611292f24699c79",
+  "vertexProperties": [
+    "x",
+    "y",
+    "z"
+  ],
+  "source": {
+    "url": "https://github.com/flyingrobots/geordi",
+    "attribution": "Geordi comparison test fixture",
+    "retrieved": "2026-12-10"
+  }
+}
