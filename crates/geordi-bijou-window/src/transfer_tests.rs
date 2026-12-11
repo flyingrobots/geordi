@@ -87,8 +87,8 @@ fn paint_golden_and_display_bytes_match_on_unorm_and_srgb() -> TestResult {
         sha256_hex(&rgba),
         "2094e5febfba192401e795e1bb2e6c26bdb20e9b71ffbc51167fd49c2d21367c"
     );
-    let [r, g, b] = DEFAULT_BG;
-    let margin = [r, g, b, 255];
+    let [red, green, blue] = DEFAULT_BG;
+    let margin = [red, green, blue, 255];
     let mut expected = Vec::new();
     for row in rgba.chunks_exact(67 * 4) {
         expected.extend_from_slice(row);
