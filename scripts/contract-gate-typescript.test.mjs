@@ -869,3 +869,21 @@ test('promotion to 1.0 retains the per-package freeze and unrelated packages sta
   assert.equal(run.status, 0, run.raw.stdout + run.raw.stderr);
   assert.equal(run.contracts.find((line) => line.contract === DEP_CONTRACT).headStatus, 'draft');
 });
+
+test('an additive record cannot match retirement of a frozen major alongside a breaking record', () => {
+  const head = versionedApi('2.0.0', { records: {
+    'contracts/changes/retired.json': record('@demo/api/1', 'breaking'),
+    'contracts/changes/extra.json': record('@demo/api/1', 'additive'),
+    'contracts/changes/new.json': record('@demo/api/2', 'additive'),
+  } });
+  const result = compare(versionedApi('1.0.0'), head);
+  assert.ok(codes(result).includes('GEORDI_E_CONTRACT_RECORD_UNDERSTATED'), result.raw.stdout);
+  assert.equal(result.stdout.find((line) => line.kind === 'record' && line.path === 'contracts/changes/extra.json').state, 'invalid');
+});
+
+test('rolling back a frozen pre-1 line names both lines even when the API is identical', () => {
+  const result = compare(versionedApi('0.10.4'), versionedApi('0.9.9'));
+  const rollback = result.violations.find((line) => line.code === 'GEORDI_E_CONTRACT_FROZEN_BREAKING');
+  assert.match(rollback.message, /0\.10 to 0\.9/u);
+  assert.equal(result.differences.length, 0);
+});
