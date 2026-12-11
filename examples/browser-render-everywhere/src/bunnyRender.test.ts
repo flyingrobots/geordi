@@ -154,17 +154,25 @@ describe('bunny render report', () => {
   it('compares authored bounds before coordinate quantization', () => {
     const asset = (name: string) =>
       readFileSync(
-        new URL(`../../../fixtures/render-everywhere/assets/stanford-bunny/${name}`, import.meta.url),
+        new URL(`../../../fixtures/render-everywhere/assets/bounds-comparison/${name}`, import.meta.url),
         'utf8',
       );
-    const mesh = parseRenderFixtureAsciiPlyTriangleMesh(asset('bun_zipper_res3.ply'));
-    const manifest = asset('bunny.mesh.json');
-    const cases = canonicalJsonPort.parse(asset('bounds-comparison-vectors.json')) as {
+    const ply = asset('triangle.ply');
+    const manifest = asset('triangle.mesh.json');
+    const cases = canonicalJsonPort.parse(asset('vectors.json')) as {
+      firstX: string;
+      otherX: string;
       minimumX: string;
+      maximumX: string;
       matches: boolean;
     }[];
-    for (const { minimumX, matches } of cases) {
-      const declared = parseRenderFixtureMeshAssetManifest(manifest.replace('-0.0943643', minimumX));
+    for (const { firstX, otherX, minimumX, maximumX, matches } of cases) {
+      const mesh = parseRenderFixtureAsciiPlyTriangleMesh(
+        ply.replace('-0.0943643', firstX).replaceAll('0.0609346', otherX),
+      );
+      const declared = parseRenderFixtureMeshAssetManifest(
+        manifest.replace('-0.0943643', minimumX).replace('0.0609346', maximumX),
+      );
       const validate = () => createBunnyFrameReport(0, TEST_MESH_FIXTURE, declared, mesh);
       if (matches) expect(validate).not.toThrow();
       else expect(validate).toThrow(BunnyHarnessManifestMeshMismatchError);

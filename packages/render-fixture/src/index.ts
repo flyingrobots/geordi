@@ -825,7 +825,7 @@ export function parseRenderFixtureMeshAssetManifest(
   source: string,
   jsonPort: JsonPort = canonicalJsonPort,
 ): RenderFixtureMeshAssetManifest {
-  return assertRenderFixtureMeshAssetManifest(jsonPort.parse(source));
+  return assertRenderFixtureMeshAssetManifest(jsonPort.parse(source, { preserveNegativeZero: true }));
 }
 
 export function parseRenderFixtureMeshFixtureManifest(

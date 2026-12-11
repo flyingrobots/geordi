@@ -1741,19 +1741,25 @@ mod tests {
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Case {
+            first_x: String,
+            other_x: String,
             minimum_x: String,
+            maximum_x: String,
             matches: bool,
         }
-        let dir = bunny_path();
-        let manifest = std::fs::read_to_string(dir.join("bunny.mesh.json"))?;
-        let mesh = geordi_mesh::parse_ascii_ply_triangle_mesh(&std::fs::read_to_string(
-            dir.join("bun_zipper_res3.ply"),
-        )?)?;
-        let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(
-            dir.join("bounds-comparison-vectors.json"),
-        )?)?;
+        let dir = bunny_path().join("../bounds-comparison");
+        let manifest = std::fs::read_to_string(dir.join("triangle.mesh.json"))?;
+        let ply = std::fs::read_to_string(dir.join("triangle.ply"))?;
+        let cases: Vec<Case> =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("vectors.json"))?)?;
         for case in cases {
-            let text = manifest.replace("-0.0943643", &case.minimum_x);
+            let mesh = geordi_mesh::parse_ascii_ply_triangle_mesh(
+                &ply.replace("-0.0943643", &case.first_x)
+                    .replace("0.0609346", &case.other_x),
+            )?;
+            let text = manifest
+                .replace("-0.0943643", &case.minimum_x)
+                .replace("0.0609346", &case.maximum_x);
             let declared = serde_json::from_str(&text)?;
             assert_eq!(
                 super::validate_bunny_mesh_matches_manifest(&declared, &mesh).is_ok(),

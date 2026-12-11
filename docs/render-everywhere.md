@@ -501,7 +501,9 @@ ties to even. For each axis select the minimum and maximum, ordering negative ze
 positive zero. The manifest must match both extrema including the sign of zero. The native
 reader constructs the comparison keys with integer arithmetic independently of the fixed
 geometry. Equivalent decimal spellings match, including decimals that round to the same
-binary64 value.
+binary64 value. Earlier native manifest parsing could round a long decimal differently.
+For example, a mesh bound of `1` now matches a manifest bound of `1.000000000000000111`
+on both hosts. The earlier native reader rejected that manifest.
 
 ## Failure Fixture
 

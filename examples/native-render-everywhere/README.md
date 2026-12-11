@@ -45,7 +45,8 @@ deterministic Q32.32 math. The mesh path uses the crates as follows.
 
 | Step | Where it runs | Numbers |
 | --- | --- | --- |
-| PLY position and manifest bounds | `geordi_mesh::parse_coordinate`, decimal text rounded to nearest raw unit, ties to even | Q32.32 |
+| PLY position | `geordi_mesh::parse_coordinate`, decimal text rounded to nearest raw unit, ties to even | Q32.32 |
+| Manifest bounds | `geordi_mesh::ManifestCoordinate::from_decimal`, authored decimal rounded to finite binary64 with ties to even | ordered integer comparison key, including signed zero |
 | Playback axis normalization and axis-angle rotation | `bunny.rs` (`rotate_around_axis`) | binary64 |
 | Rotated position to Q32.32 | `bunny/q32_boundary.rs`, nearest raw unit, ties to even | exact rounding |
 | Camera (`view_from_world`) | `FixedMat4::try_look_at` | Q32.32 |
