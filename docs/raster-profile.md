@@ -73,6 +73,31 @@ For `geordi-frame-hash/1`, feed SHA-256 the following bytes in order.
 
 Prefix the 64 lowercase hexadecimal digest digits with `sha256:`. The shared [golden vectors](../fixtures/render-everywhere/frame-hash-vectors.geordi.json) encode the pixel payload as hexadecimal.
 
+### Golden frame manifest
+
+Native and browser ports compare their observed frame hashes with the same
+[manifest](../fixtures/render-everywhere/frame-hashes.geordi.json). It is a flat
+JSON array. Its first element is the format string `geordi-frame-hash-manifest/1`.
+Each subsequent element is an object with five required fields.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique fixture identifier, a nonempty string without whitespace |
+| `profile` | Rendering profile, such as `geordi-raster-integer/1`, a nonempty string without whitespace |
+| `width`, `height` | Frame dimensions in pixels, each an unsigned 32-bit integer |
+| `hash` | The `geordi-frame-hash/1` digest, prefixed with `sha256:` and written in lowercase hexadecimal |
+
+A manifest with just the format string has zero expected frames. Add a fixture
+entry when its renderer port establishes the golden frame bytes. The input
+vectors above exercise the digest encoding separately.
+
+Pipe the host's output into `node scripts/check-frame-hashes.mjs`. Each
+nonblank line contains the fixture ID and hash separated by whitespace. The
+checker accepts any observation order and trims surrounding whitespace. It
+exits 0 when every expected ID occurs exactly once with its recorded hash.
+A missing, extra, duplicate, malformed or mismatched observation exits 1 with
+a diagnostic on stderr. To check a different manifest, pass `--manifest PATH`.
+
 ## Paths and fill rules
 
 A path contains zero or more contours. A move starts a contour at the given

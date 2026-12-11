@@ -45,7 +45,7 @@ jobs:
           node scripts/check-raster-mir.mjs
           cargo clippy -p geordi-raster --all-targets -- -D warnings
           cargo clippy -p geordi-raster --target wasm32-unknown-unknown -- -D warnings
-          node --test scripts/check-no-float.test.mjs
+          node --test scripts/check-no-float.test.mjs scripts/check-frame-hashes.test.mjs
           cargo test -p geordi-raster
           cargo build -p geordi-raster --target wasm32-unknown-unknown
 
@@ -114,6 +114,9 @@ jobs:
       # adapter is reported as software-probed and must still match the CPU oracle frame digest.
       - name: Run the native wgpu offscreen proof (typed refusal without an adapter)
         run: pnpm test:bijou-gpu:native
+
+      - name: Test the native Bijou window and headless display refusal
+        run: cargo test --locked -p geordi-bijou-window
 
       - name: Verify native strict text smoke gate (geordi fixture)
         run: cargo run -p native-render-everywhere -- --strict-text-smoke fixtures/render-everywhere/strict-text/geordi.strict-text.geordi.json
