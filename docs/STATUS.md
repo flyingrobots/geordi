@@ -24,6 +24,21 @@ structural target evidence and explicit residuals; it does not claim public
 prose rendering, accessibility behavior, native links, semantic HTML, or
 general text.
 
+## Strict text milestone decision
+
+The completed strict-text profile renders positioned glyph runs. The next milestone is
+pending James Ross's decision in [#70](https://github.com/flyingrobots/geordi/issues/70).
+
+| Option | What the next milestone delivers | Consequence |
+| --- | --- | --- |
+| A. Precomputed glyph runs in the IR | Add strict text nodes to `geordi-ir/1` and specify their numeric representation. | Applications still prepare strings before rendering. Existing glyph-run fixtures can test the new nodes. |
+| B. Production text preparation | Produce runs ahead of time with pinned font and shaping provenance under `geordi-text-prep-shaping-fingerprint/1`. | The build can reproduce shaping decisions. Runtime strings still require preparation. |
+| C. Deterministic runtime text | Specify single-line layout from pinned font bytes, integer advances and a versioned layout profile. | Echo-style runtime labels can be laid out directly. Complex shaping needs a later profile. |
+
+Under option C, the [render law](design/2026-11-render-law.md) requires an
+implementation-independent specification. A reference implementation can establish
+conformance vectors for the profile. Existing precomputed runs remain useful as fixtures.
+
 ## Completed Capabilities
 
 | Area | Current state |
