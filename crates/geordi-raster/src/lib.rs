@@ -12,8 +12,10 @@ mod coverage;
 mod frame;
 mod frame_hash;
 mod path;
+mod shapes;
 pub use frame::{Frame, FrameError};
 pub use path::{FillRule, Path};
+pub use shapes::ShapeError;
 
 use bunny_num::FixedQ32_32;
 use core::num::TryFromIntError;
@@ -50,3 +52,7 @@ impl TryFrom<FixedQ32_32> for RasterCoord {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "shape_tests.rs"]
+mod shape_tests;
