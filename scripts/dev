@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+runner=${DEVRUN:-"$HOME/git/devcontainers/bin/devrun"}
+if [ ! -x "$runner" ]; then
+  echo "Install the shared devcontainers runner or set DEVRUN to its executable path." >&2
+  exit 1
+fi
+image=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["image"])' "$repo/.devcontainer/devcontainer.json")
+exec "$runner" geordi "$repo" --worktree --image "$image" "$@"

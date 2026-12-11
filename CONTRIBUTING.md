@@ -1,7 +1,21 @@
 # Contributing
 
-Run `pnpm build`, `pnpm test`, `pnpm lint`, `pnpm typecheck` and `pnpm test:docs` before opening a
-pull request.
+Run local builds and tests through `scripts/dev`. It copies the current worktree into the
+shared Rust and Node image and keeps build outputs in runner-managed volumes. Install the
+[shared runner](https://github.com/flyingrobots/devcontainers) at
+`~/git/devcontainers`, or set `DEVRUN` to its executable path. Build the image with the shared
+repository's `scripts/build-image 1.96.0 rust-dev-node`.
+
+Use `scripts/dev --fetch -- cargo test --locked --workspace` to populate the Rust dependency
+cache and run the workspace tests. Subsequent runs can use `scripts/dev -- cargo test` with
+network access disabled. For JavaScript validation, run the install and gates in the same copy:
+
+```sh
+scripts/dev --network -- sh -ec 'pnpm install --frozen-lockfile && pnpm build && pnpm test && pnpm lint && pnpm typecheck && pnpm test:docs'
+```
+
+The editor definition in `.devcontainer/devcontainer.json` supplies the wrapper's image tag.
+Keep its Rust version aligned with `rust-toolchain.toml`.
 
 ## Public contracts
 
