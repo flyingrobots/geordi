@@ -23,7 +23,10 @@ test('implicit floating-point addition fails the raster Clippy policy', (t) => {
   const lib = readFileSync(join(source, 'lib.rs'), 'utf8');
   const probe = 'pub fn offset(raw: i32) -> i32 { (0.5 + if raw > 0 { 1.5 } else { 2.5 }) as i32 }';
   cpSync(join(root, 'rust-toolchain.toml'), join(dir, 'rust-toolchain.toml'));
-  writeFileSync(join(dir, 'Cargo.toml'), '[package]\nname="raster-lint-probe"\nversion="0.0.0"\nedition="2024"\n[dependencies]\nbunny-num="=0.6.0"\n');
+  const manifest = readFileSync(join(root, 'crates/geordi-raster/Cargo.toml'), 'utf8');
+  const dependencies = /^\[dependencies\]\n(?:[^\n]*\n)*?(?=^\[|(?![\s\S]))/m.exec(manifest);
+  assert.ok(dependencies, 'expected the raster crate to declare its dependencies');
+  writeFileSync(join(dir, 'Cargo.toml'), '[package]\nname="raster-lint-probe"\nversion="0.0.0"\nedition="2024"\n' + dependencies[0]);
   for (const target of ['host', 'wasm32-unknown-unknown']) {
     const wasm = target === 'wasm32-unknown-unknown';
     const cfg = wasm ? '#[cfg(target_arch = "wasm32")]' : '#[cfg(not(target_arch = "wasm32"))]';
