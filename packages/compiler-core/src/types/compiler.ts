@@ -7,6 +7,11 @@ export type InputFormat = 'graphql-sdl' | 'canonical-ast-json';
 export interface CompileOptions {
   target: 'geordi-ir';
   emit: {
+    /**
+     * Emit `scene.geordi.json`, its source map `scene.geordi.map.json`, and
+     * the receipt `scene.geordi.json.receipt` together. TypeScript-only
+     * emission produces no IR receipt.
+     */
     irJson?: boolean;
     tsTypes?: boolean;
     jsonSchema?: boolean;
