@@ -88,7 +88,7 @@ export interface BrowserStrictTextRenderFixtureResult extends BrowserStrictTextO
 }
 
 export interface BrowserStrictTextRenderFixtureOptions {
-  readonly render?: typeof renderStrictTextWasm;
+  readonly render?: (fixture: string, evidence: string) => Promise<HTMLCanvasElement>;
   readonly assets: BrowserStrictTextRenderFixtureAssets;
   readonly fetchText: BrowserHarnessFetchText;
   readonly jsonPort?: JsonPort;
