@@ -150,6 +150,7 @@ fn configure_surface(
     gpu_checked(device, || surface.configure(device, config))
 }
 
+#[derive(Clone, Copy)]
 enum Change {
     Scale(f64),
     Resize(PhysicalSize<u32>),
@@ -177,10 +178,9 @@ fn next_action(
             Action::RequestRedraw
         }
         Change::Resize(size) => Action::Resize(size, pending_scale.take().unwrap_or_else(scale)),
-        Change::Redraw => match pending_scale.take() {
-            Some(factor) => Action::Resize(size(), factor),
-            None => Action::Present,
-        },
+        Change::Redraw => pending_scale
+            .take()
+            .map_or(Action::Present, |factor| Action::Resize(size(), factor)),
     }
 }
 
