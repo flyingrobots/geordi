@@ -10,21 +10,39 @@ impl Frame {
     /// # Errors
     /// Returns an error when either dimension exceeds the profile's u32 field.
     pub fn frame_hash(&self) -> Result<String, TryFromIntError> {
-        let mut hash = Sha256::new();
-        hash.update(b"geordi-frame/1\0");
-        hash.update(u32::try_from(self.width())?.to_le_bytes());
-        hash.update(u32::try_from(self.height())?.to_le_bytes());
-        hash.update(1_u32.to_le_bytes());
-        hash.update(self.to_straight_rgba8());
-        let mut output = String::with_capacity(71);
-        output.push_str("sha256:");
-        for byte in hash.finalize() {
-            const HEX: &[u8; 16] = b"0123456789abcdef";
-            output.push(char::from(HEX[usize::from(byte >> 4)]));
-            output.push(char::from(HEX[usize::from(byte & 15)]));
-        }
-        Ok(output)
+        Ok(hash_rgba8(
+            u32::try_from(self.width())?,
+            u32::try_from(self.height())?,
+            self.to_straight_rgba8(),
+        ))
     }
+}
+
+/// Computes the canonical frame identity for straight row-major RGBA8.
+/// Returns None when the buffer does not have the declared dimensions.
+#[must_use]
+pub fn frame_hash_rgba8(width: u32, height: u32, rgba: &[u8]) -> Option<String> {
+    let bytes = u64::from(width)
+        .checked_mul(u64::from(height))?
+        .checked_mul(4)?;
+    (usize::try_from(bytes).ok()? == rgba.len()).then(|| hash_rgba8(width, height, rgba))
+}
+
+fn hash_rgba8(width: u32, height: u32, rgba: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"geordi-frame/1\0");
+    hash.update(width.to_le_bytes());
+    hash.update(height.to_le_bytes());
+    hash.update(1_u32.to_le_bytes());
+    hash.update(rgba);
+    let mut output = String::with_capacity(71);
+    output.push_str("sha256:");
+    for byte in hash.finalize() {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        output.push(char::from(HEX[usize::from(byte >> 4)]));
+        output.push(char::from(HEX[usize::from(byte & 15)]));
+    }
+    output
 }
 
 #[cfg(test)]

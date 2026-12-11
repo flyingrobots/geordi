@@ -24,6 +24,14 @@ The harness deserializes JSON at the Rust boundary, validates the artifact hash 
 the loaded scene bytes, validates the supported rectangle-only IR profile, renders to a native image
 buffer, and can either open a window or run offscreen pixel probes.
 
+For the rectangle fixture, `--frame-hash` validates the scene and receipt, renders the image,
+and writes one manifest observation to stdout. The canonical digest includes the dimensions,
+format, and straight RGBA8 pixels. Use `--smoke` to check the six named pixel probes.
+
+```sh
+cargo run --quiet --locked -p native-render-everywhere -- --frame-hash fixtures/render-everywhere/hello-panel
+```
+
 The native harness also has a unified demo window that can switch between the rectangle, bunny,
 and strict-text scenes. Use `--demo` to open it and `1` / `2` / `3` or the left/right arrows to
 switch scenes.

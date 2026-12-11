@@ -122,6 +122,17 @@ fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAp
             write_fixture_summary(&mut io::stdout().lock(), &loaded)?;
             Ok(())
         }
+        NativeMode::FrameHash => {
+            let loaded = load_fixture(&args.fixture_dir)?;
+            writeln!(
+                io::stdout().lock(),
+                "{} {}",
+                loaded.manifest.id,
+                loaded.image.frame_hash()?
+            )
+            .map_err(NativeOutputError::new)?;
+            Ok(())
+        }
         NativeMode::Smoke => {
             let loaded = load_fixture(&args.fixture_dir)?;
             write_fixture_summary(&mut io::stdout().lock(), &loaded)?;
@@ -139,6 +150,7 @@ fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAp
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum NativeMode {
     Demo,
+    FrameHash,
     BunnyCheck,
     BunnySmoke,
     BunnyWindow,
@@ -242,6 +254,12 @@ impl NativeArgs {
                 fixture_dir: PathBuf::from(fixture_dir),
                 frame_index: 0,
                 mode: NativeMode::Check,
+                strict_text_evidence_path: None,
+            }),
+            [flag, fixture_dir] if flag == OsStr::new("--frame-hash") => Ok(Self {
+                fixture_dir: PathBuf::from(fixture_dir),
+                frame_index: 0,
+                mode: NativeMode::FrameHash,
                 strict_text_evidence_path: None,
             }),
             [flag, fixture_dir] if flag == OsStr::new("--smoke") => Ok(Self {
@@ -840,7 +858,7 @@ impl std::fmt::Debug for NativeArgsError {
 impl Display for NativeArgsError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(
-            "Usage: native-render-everywhere [--demo|--composite|--check|--smoke|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
+            "Usage: native-render-everywhere [--demo|--composite|--check|--smoke|--frame-hash|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
         )
     }
 }

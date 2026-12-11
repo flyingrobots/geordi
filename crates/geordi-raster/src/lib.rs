@@ -15,6 +15,7 @@ mod path;
 mod shapes;
 mod stroke;
 pub use frame::{Frame, FrameError};
+pub use frame_hash::frame_hash_rgba8;
 pub use path::{FillRule, Path};
 pub use shapes::ShapeError;
 pub use stroke::{Cap, Join, StrokeError, stroke_polyline};
