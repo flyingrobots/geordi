@@ -782,3 +782,50 @@ test('construct signatures preserve abstractness for exported and reachable alia
     assert.match(change.after, /abstract/u);
   }
 });
+
+const apiDecision = { package: '@demo/api', status: 'frozen', statusEvidence: 'Owner acceptance in the package ADR.' };
+
+function versionedApi(version, { frozen = true, changed = false, records = {} } = {}) {
+  const r = registry();
+  if (frozen) r.typescriptPackages.overrides = [apiDecision];
+  return {
+    'contracts/registry.json': r,
+    ...pkg('api', '@demo/api', { 'index.ts': changed ? 'export const replacement = 1;' : 'export const original = 1;' }, { version }),
+    ...records,
+  };
+}
+
+const breakingRecord = { 'contracts/changes/break.json': record(CONTRACT, 'breaking') };
+
+test('a package freeze uses its own evidence and requires a draft-to-frozen status record', () => {
+  const base = versionedApi('0.1.0', { frozen: false });
+  const head = versionedApi('0.1.0');
+  assert.ok(codes(compare(base, head)).includes('GEORDI_E_CONTRACT_RECORD_MISSING'));
+  const run = compare(base, { ...head, 'contracts/changes/freeze.json': record(CONTRACT, 'additive', { status: { from: 'draft', to: 'frozen' } }) });
+  assert.equal(run.status, 0, run.raw.stdout + run.raw.stderr);
+  assert.equal(run.contracts.find((line) => line.contract === CONTRACT).headStatus, 'frozen');
+});
+
+test('a frozen 0.x package requires a higher minor for a breaking change', () => {
+  const base = versionedApi('0.9.2');
+  for (const version of ['0.9.2', '0.9.3', '0.8.9']) {
+    const result = compare(base, versionedApi(version, { changed: true, records: breakingRecord }));
+    assert.ok(codes(result).includes('GEORDI_E_CONTRACT_FROZEN_BREAKING'), result.raw.stdout + result.raw.stderr);
+  }
+  const raised = versionedApi('0.10.0', { changed: true });
+  assert.ok(codes(compare(base, raised)).includes('GEORDI_E_CONTRACT_RECORD_MISSING'));
+  const result = compare(base, { ...raised, ...breakingRecord });
+  assert.equal(result.status, 0, result.raw.stdout + result.raw.stderr);
+  assert.equal(result.differences.some((line) => line.surface === 'typescript-api' && line.treatedAs === 'breaking'), true);
+});
+
+test('a frozen stable package needs a higher major with records for both contract keys', () => {
+  const base = versionedApi('1.2.3');
+  const oldRecord = { 'contracts/changes/old.json': record('@demo/api/1', 'breaking') };
+  const same = versionedApi('1.3.0', { changed: true, records: oldRecord });
+  assert.ok(codes(compare(base, same)).includes('GEORDI_E_CONTRACT_FROZEN_BREAKING'));
+  const next = versionedApi('2.0.0', { changed: true, records: oldRecord });
+  assert.ok(codes(compare(base, next)).includes('GEORDI_E_CONTRACT_RECORD_MISSING'));
+  const result = compare(base, { ...next, 'contracts/changes/new.json': record('@demo/api/2', 'additive') });
+  assert.equal(result.status, 0, result.raw.stdout + result.raw.stderr);
+});

@@ -4,7 +4,7 @@
   "title": "Contract registry",
   "description": "contracts/registry.json: every public contract the contract gate compares, the surfaces that define each one, and the public contracts it does not yet compare. Paths are relative to the repository root. See docs/contract-gate.md.",
   "x-schema-id": "geordi.contract_registry.registry",
-  "x-schema-version": "1.1.0",
+  "x-schema-version": "1.2.0",
   "type": "object",
   "required": [
     "registryVersion",
@@ -265,7 +265,7 @@
     },
     "typescriptPackages": {
       "type": "object",
-      "description": "The published TypeScript packages: every packages/*/package.json without \"private\": true is one contract, `<package name>/<major version>`, compared by its public TypeScript API. Only draft is allowed: no version model for freezing a package API exists yet.",
+      "description": "Published TypeScript APIs, keyed by package name and major. Each override records the decision to freeze one named package.",
       "required": [
         "directory",
         "status",
@@ -288,6 +288,32 @@
           "items": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "package",
+              "status",
+              "statusEvidence"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "package": {
+                "type": "string",
+                "minLength": 1
+              },
+              "status": {
+                "const": "frozen"
+              },
+              "statusEvidence": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
           }
         }
       }

@@ -649,7 +649,15 @@ function evaluate(key, base, head, context) {
     state = 'removed';
     needsRecord = true;
     if (baseStatus === 'frozen') {
-      violations.push(violation('GEORDI_E_CONTRACT_FROZEN_REMOVED', key, `${key} is frozen and cannot be removed; raise the version and mark it superseded, keeping its schema and examples`, [context.registryPath]));
+      if (base.entry.packageRelease !== undefined) {
+        const retired = base.entry.packageRelease;
+        const next = [...context.headContracts.values()].find((entry) => entry.packageRelease?.name === retired.name);
+        if (next?.status !== 'frozen' || BigInt(next.packageRelease.major) <= BigInt(retired.major)) {
+          violations.push(violation('GEORDI_E_CONTRACT_FROZEN_REMOVED', key, `${key} is frozen; only a higher major of the same published, frozen package can replace it`, [context.registryPath]));
+        }
+      } else {
+        violations.push(violation('GEORDI_E_CONTRACT_FROZEN_REMOVED', key, `${key} is frozen and cannot be removed; raise the version and mark it superseded, keeping its schema and examples`, [context.registryPath]));
+      }
     } else if (baseStatus === 'superseded') {
       violations.push(violation('GEORDI_E_CONTRACT_SUPERSEDED_CHANGED', key, `${key} is superseded; its registry entry, schema and examples stay`, [context.registryPath]));
     }
@@ -678,7 +686,16 @@ function evaluate(key, base, head, context) {
         needsRecord = true;
         state = 'changed';
       }
-      if (baseStatus === 'frozen' && surfaces.some((line) => line.treatedAs === 'breaking')) {
+      const breaking = surfaces.some((line) => line.treatedAs === 'breaking');
+      if (baseStatus === 'frozen' && base.entry.packageRelease !== undefined) {
+        const previous = base.entry.packageRelease;
+        const next = head.entry.packageRelease;
+        const preOne = previous.major === '0';
+        const minorGrew = preOne && next !== undefined && BigInt(next.minor) > BigInt(previous.minor);
+        if (next === undefined || (preOne && BigInt(next.minor) < BigInt(previous.minor)) || (breaking && !minorGrew)) {
+          violations.push(violation('GEORDI_E_CONTRACT_FROZEN_BREAKING', key, `${key} is frozen; an incompatible API needs a higher ${preOne ? '0.x minor or stable major' : 'major'} of the same package`));
+        }
+      } else if (baseStatus === 'frozen' && breaking) {
         const { id, version } = splitContract(key);
         violations.push(
           violation(
