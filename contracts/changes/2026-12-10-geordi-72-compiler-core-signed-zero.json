@@ -1,0 +1,11 @@
+{
+  "$schema": "../../schemas/geordi-contract-registry/change-record.schema.json",
+  "contract": "@flyingrobots/geordi-compiler-core/0",
+  "change": "breaking",
+  "summary": "The exported JsonPort and coreJsonPort types expose the new optional preserveNegativeZero argument to parse.",
+  "why": "Mesh bounds compare finite binary64 extrema including the sign of zero. Existing one-argument calls retain canonical behavior. The contract gate classifies the changed method signature as breaking.",
+  "references": [
+    "flyingrobots/geordi#72",
+    "flyingrobots/geordi#278"
+  ]
+}
