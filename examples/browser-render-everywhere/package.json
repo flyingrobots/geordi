@@ -6,11 +6,11 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
-    "dev": "vite",
+    "build": "pnpm -w build:wasm && tsc --noEmit && vite build",
+    "dev": "pnpm -w build:wasm && vite",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
-    "test:browser": "pnpm --filter @flyingrobots/geordi-core build && pnpm --filter @flyingrobots/geordi-render-fixture build && pnpm --filter @flyingrobots/geordi-gpvue build && playwright test",
+    "test:browser": "pnpm -w build:wasm && pnpm --filter @flyingrobots/geordi-core build && pnpm --filter @flyingrobots/geordi-render-fixture build && pnpm --filter @flyingrobots/geordi-gpvue build && playwright test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

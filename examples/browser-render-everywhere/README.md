@@ -57,6 +57,13 @@ profile, position-encoding, renderer, and semantic-text non-rendering fields. It
 semantic strings, platform text APIs, host fonts, fallback, wrapping, or runtime shaping to produce
 pixels.
 
+## Rectangle frame parity
+
+The rectangle demo streams the standalone raster WebAssembly module. The renderer receives the
+fixture's original IR bytes. Its returned straight RGBA8 bytes feed both the canonical frame hash
+and the canvas `putImageData` call. Chromium checks the displayed canvas against the fixture probes
+and its `data-frame-hash` against the shared manifest. A module-loading failure appears on the page.
+
 ## Commands
 
 Run the interactive browser harness:
@@ -174,7 +181,7 @@ The page should show:
   transform profile, mesh counts, and Stanford bunny asset hash
 - a collapsed `Rectangle metadata` disclosure after switching to `Rectangles`
 - the rectangle-only panel fixture after switching to `Rectangles`
-- rectangle metadata including `browser-canvas`, `render-everywhere:hello-panel`, the fixture
+- rectangle metadata including `geordi-raster-wasm`, `render-everywhere:hello-panel`, the fixture
   artifact hash, `geordi-ir/1`, `geordi-finite-binary64/1`, and
   `geordi/core/1, layout.resolved, shape.rect, paint.solid`
 - the strict positioned glyph-run text canvas after switching to `Text`
@@ -192,9 +199,8 @@ renders the checked-in `scene.geordi.json` artifact directly. The root
 `pnpm test:render-everywhere:gpvue` smoke command compiles GPVue into a temporary fixture directory,
 then routes this browser gate to the emitted manifest and scene artifact.
 
-The current browser implementation renders through Canvas 2D. The package remains named
-`@flyingrobots/geordi-runtime-webgl` because the runtime package will grow into the WebGL path, but
-this demo should not claim shader parity yet.
+The rectangle demo presents the WebAssembly framebuffer with Canvas 2D. Its Chromium gate checks
+both the original frame bytes and the pixels displayed by the canvas.
 
 General text rendering is intentionally excluded from this deterministic browser/native proof. The
 browser harness has one strict positioned glyph-run text mode that consumes committed outline
@@ -204,3 +210,10 @@ fail before drawing.
 The bunny mesh path does not extend the pixel-identical rectangle proof. It proves shared asset
 identity, parsed mesh metadata, deterministic sampled-frame metadata, and coarse nonblank drawing in
 the browser canvas.
+
+## Browser raster WASM build
+
+Development, production build and Chromium test commands stage the module automatically. To build
+only the module, run `pnpm build:wasm` from the repository root. The command builds the locked release crate, checks its byte size, and copies it to `public/geordi_raster_wasm.wasm` in this harness. Vite serves the standalone module at `/geordi_raster_wasm.wasm`. Browser tests run the build automatically. Git ignores the generated module.
+
+The first release build with pinned Rust 1.96.0 measured 368,410 bytes. The size ceiling is 460,512 bytes, rounded down from 125 percent of that baseline.

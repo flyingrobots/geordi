@@ -114,14 +114,15 @@ export function mountStrictTextCanvas(
   return report;
 }
 
-export function mountBrowserHarnessFailure(root: HTMLElement | null): void {
+export function mountBrowserHarnessFailure(root: HTMLElement | null, message = 'Render failed'): void {
   if (root === null) {
     return;
   }
 
   const failure = document.createElement('section');
   failure.className = 'harness-failure';
-  failure.textContent = 'Render failed';
+  failure.setAttribute('role', 'alert');
+  failure.textContent = message;
   root.replaceChildren(failure);
 }
 
@@ -206,7 +207,7 @@ function createStatusGrid(status: BrowserHarnessStatus): HTMLElement {
   appendStatus(grid, 'Numeric', status.numericProfile);
   appendStatus(grid, 'Fixture', status.fixtureVersion);
   appendStatus(grid, 'Feature Requirements', status.featureRequirements.join(', '));
-  appendStatus(grid, 'Runtime Features', String(status.supportedFeatureCount));
+  appendStatus(grid, 'Required Features', String(status.featureRequirements.length));
   return grid;
 }
 

@@ -1,4 +1,5 @@
 import './style.css';
+import { BrowserRectangleRasterError } from './rectangleWasm.js';
 import {
   mountBunnyCanvas,
   mountBrowserHarnessFailure,
@@ -34,6 +35,11 @@ async function startBrowserHarness(): Promise<void> {
   const result = await renderBrowserFixture({
     assets: HELLO_PANEL_FIXTURE_ASSETS,
     fetchText,
+    fetchScene: async (url) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new BrowserRectangleRasterError('Could not load the rectangle IR fixture.');
+      return response.arrayBuffer();
+    },
   });
   await rejectBrowserStrictTextFixture({
     assets: UNSUPPORTED_RUNTIME_SHAPING_STRICT_TEXT_ASSETS,
@@ -130,6 +136,13 @@ function startBunnyLiveRotation(
   void globalThis.requestAnimationFrame(tick);
 }
 
-void startBrowserHarness().catch(() => {
-  mountBrowserHarnessFailure(document.querySelector<HTMLElement>('#app'));
-});
+async function mountHarness(): Promise<void> {
+  try {
+    await startBrowserHarness();
+  } catch (error) {
+    mountBrowserHarnessFailure(document.querySelector<HTMLElement>('#app'),
+      error instanceof BrowserRectangleRasterError ? error.message : 'Render failed');
+  }
+}
+
+void mountHarness();
