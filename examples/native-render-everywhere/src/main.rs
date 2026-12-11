@@ -125,8 +125,10 @@ fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAp
         NativeMode::FrameHash => {
             let (id, image) = if args
                 .fixture_dir
-                .extension()
-                .is_some_and(|ext| ext == "json")
+                .file_name()
+                .and_then(OsStr::to_str)
+                .is_some_and(|name| name.ends_with(".strict-text.geordi.json"))
+                && !args.fixture_dir.is_dir()
             {
                 let path = resolve_strict_text_argument_path(&args.fixture_dir)?;
                 let fixture = load_geordi_strict_text_fixture_manifest(&path)?;

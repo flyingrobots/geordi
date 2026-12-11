@@ -27,4 +27,7 @@ jobs:
           cargo build --locked -p native-render-everywhere
       - name: Compare every native frame with the shared manifest
         shell: bash
-        run: node scripts/native-frame-hashes.mjs | node scripts/check-frame-hashes.mjs
+        run: |
+          uname -m
+          node scripts/native-frame-hashes.mjs | tee "$RUNNER_TEMP/frame-hashes"
+          node scripts/check-frame-hashes.mjs < "$RUNNER_TEMP/frame-hashes"
