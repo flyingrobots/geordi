@@ -13,9 +13,11 @@ mod frame;
 mod frame_hash;
 mod path;
 mod shapes;
+mod stroke;
 pub use frame::{Frame, FrameError};
 pub use path::{FillRule, Path};
 pub use shapes::ShapeError;
+pub use stroke::{Cap, Join, StrokeError, stroke_polyline};
 
 use bunny_num::FixedQ32_32;
 use core::num::TryFromIntError;
