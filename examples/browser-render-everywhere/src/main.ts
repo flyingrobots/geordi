@@ -146,8 +146,9 @@ async function mountHarness(): Promise<void> {
   } catch (error) {
     mountBrowserHarnessFailure(document.querySelector<HTMLElement>('#app'),
       error instanceof Error ? error.message : 'Render failed',
-      error instanceof BrowserHarnessStrictTextOutlineEvidenceRejectedError || error instanceof BrowserHarnessStrictTextFixtureRejectedError
-        ? error.source.name : undefined);
+      error instanceof BrowserHarnessStrictTextOutlineEvidenceRejectedError
+        ? error.issues[0]?.code
+        : error instanceof BrowserHarnessStrictTextFixtureRejectedError ? error.source.name : undefined);
   }
 }
 

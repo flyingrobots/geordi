@@ -40,11 +40,11 @@ for (const fixture of ['geordi', 'text-0123']) {
 }
 
 for (const [name, original, expected] of [
-  ['bad-outline-command', 'outline-evidence', 'RenderFixtureInvalidStrictTextOutlineEvidencePackError'],
-  ['unsupported-paint', 'outline-evidence', 'RenderFixtureInvalidStrictTextOutlineEvidencePackError'],
-  ['missing-glyph-evidence', 'outline-evidence', 'RenderFixtureInvalidStrictTextEvidenceCoverageError'],
-  ['unknown-glyph-evidence', 'outline-evidence', 'RenderFixtureInvalidStrictTextEvidenceCoverageError'],
-  ['bad-line-box', 'strict-text', 'RenderFixtureInvalidStrictTextEvidenceLineBoxError'],
+  ['bad-outline-command', 'outline-evidence', 'GEORDI_TEXT_EVIDENCE_BAD_COMMAND'],
+  ['unsupported-paint', 'outline-evidence', 'GEORDI_TEXT_EVIDENCE_UNSUPPORTED_PAINT'],
+  ['missing-glyph-evidence', 'outline-evidence', 'GEORDI_TEXT_EVIDENCE_MISSING_GLYPH'],
+  ['unknown-glyph-evidence', 'outline-evidence', 'GEORDI_TEXT_EVIDENCE_UNKNOWN_GLYPH'],
+  ['bad-line-box', 'strict-text', 'GEORDI_TEXT_EVIDENCE_OUTSIDE_LINE_BOX'],
 ] as const) {
   test(`strict text preserves the ${name} refusal`, async ({ page }) => {
     const bytes = readFileSync(new URL(`../../../fixtures/render-everywhere/strict-text/failures/${name}.${original}.geordi.json`, import.meta.url));
