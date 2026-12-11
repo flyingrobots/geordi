@@ -85,13 +85,16 @@ impl ApplicationHandler for App<'_> {
                 events.exit();
                 return;
             }
-            WindowEvent::RedrawRequested => gpu.present(),
-            WindowEvent::Resized(size) => gpu.resize(size, gpu.window.scale_factor()),
+            WindowEvent::RedrawRequested => gpu.handle_change(Change::Redraw),
+            WindowEvent::Resized(size) => gpu.handle_change(Change::Resize(size)),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                gpu.resize(gpu.window.inner_size(), scale_factor)
+                gpu.handle_change(Change::Scale(scale_factor))
             }
-            WindowEvent::Occluded(false) => {
-                gpu.window.request_redraw();
+            WindowEvent::Occluded(hidden) => {
+                gpu.occluded = hidden;
+                if !hidden {
+                    gpu.window.request_redraw();
+                }
                 return;
             }
             _ => return,
@@ -147,6 +150,40 @@ fn configure_surface(
     gpu_checked(device, || surface.configure(device, config))
 }
 
+enum Change {
+    Scale(f64),
+    Resize(PhysicalSize<u32>),
+    Redraw,
+}
+
+#[derive(Debug, PartialEq)]
+enum Action {
+    RequestRedraw,
+    Resize(PhysicalSize<u32>, f64),
+    Present,
+}
+
+// Winit can deliver the scale notification before the platform commits its
+// proposed physical size. Defer that lookup until resize or our own redraw.
+fn next_action(
+    change: Change,
+    pending_scale: &mut Option<f64>,
+    size: impl FnOnce() -> PhysicalSize<u32>,
+    scale: impl FnOnce() -> f64,
+) -> Action {
+    match change {
+        Change::Scale(factor) => {
+            *pending_scale = Some(factor);
+            Action::RequestRedraw
+        }
+        Change::Resize(size) => Action::Resize(size, pending_scale.take().unwrap_or_else(scale)),
+        Change::Redraw => match pending_scale.take() {
+            Some(factor) => Action::Resize(size(), factor),
+            None => Action::Present,
+        },
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Layout {
     width: u32,
@@ -180,12 +217,25 @@ impl Layout {
         facts
     }
 
-    const fn suspended(self) -> bool {
-        self.width == 0 || self.height == 0
+    const fn supported(self, max_dimension: u32) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self.width <= max_dimension
+            && self.height <= max_dimension
+    }
+
+    const fn may_acquire(
+        self,
+        max_dimension: u32,
+        occluded: bool,
+        minimized: Option<bool>,
+    ) -> bool {
+        self.supported(max_dimension) && !occluded && !matches!(minimized, Some(true))
     }
 }
 
 trait ResizeSurface {
+    fn max_dimension(&self) -> u32;
     fn set_layout(&mut self, layout: Layout);
     fn configure(&mut self, layout: Layout) -> Result<(), Failure>;
     fn present_resize(&mut self) -> Result<(), Failure>;
@@ -193,7 +243,7 @@ trait ResizeSurface {
 
 fn resize_surface(target: &mut impl ResizeSurface, layout: Layout) -> Result<(), Failure> {
     target.set_layout(layout);
-    if layout.suspended() {
+    if !layout.supported(target.max_dimension()) {
         return Ok(());
     }
     target.configure(layout)?;
@@ -210,6 +260,9 @@ struct Presenter {
     transfer: Transfer,
     evidence: Option<serde_json::Value>,
     recovering: bool,
+    occluded: bool,
+    pending_scale: Option<f64>,
+    max_dimension: u32,
     layout: Layout,
     base_evidence: serde_json::Value,
     grid: (u32, u32),
@@ -281,7 +334,9 @@ impl Presenter {
             &scene.pack,
             &scene.frame,
         )?;
-        if !layout.suspended() {
+        let max_dimension = device.limits().max_texture_dimension_2d;
+        window.set_max_inner_size(Some(PhysicalSize::new(max_dimension, max_dimension)));
+        if layout.supported(max_dimension) {
             configure_surface(&surface, &device, &config)?;
         }
         let transfer = gpu_checked(&device, || Transfer::new(&device, config.format, &target))?;
@@ -303,19 +358,43 @@ impl Presenter {
             transfer,
             evidence,
             recovering: false,
+            pending_scale: None,
+            occluded: false,
+            max_dimension,
             base_evidence,
             layout,
             grid,
             cell,
         })
     }
+    fn handle_change(&mut self, event: Change) -> Result<(), Failure> {
+        let action = next_action(
+            event,
+            &mut self.pending_scale,
+            || self.window.inner_size(),
+            || self.window.scale_factor(),
+        );
+        match action {
+            Action::RequestRedraw => {
+                self.window.request_redraw();
+                Ok(())
+            }
+            Action::Resize(size, scale) => self.resize(size, scale),
+            Action::Present => self.present(),
+        }
+    }
+
     fn resize(&mut self, size: PhysicalSize<u32>, scale: f64) -> Result<(), Failure> {
         resize_surface(self, Layout::new(size, scale, self.grid, self.cell))
     }
 
     fn present(&mut self) -> Result<(), Failure> {
         use wgpu::CurrentSurfaceTexture as Acquired;
-        if self.layout.suspended() {
+        if !self.layout.may_acquire(
+            self.max_dimension,
+            self.occluded,
+            self.window.is_minimized(),
+        ) {
             return Ok(());
         }
         let surface = self
@@ -371,6 +450,9 @@ impl Presenter {
 }
 
 impl ResizeSurface for Presenter {
+    fn max_dimension(&self) -> u32 {
+        self.max_dimension
+    }
     fn set_layout(&mut self, layout: Layout) {
         self.layout = layout;
         self.evidence = Some(layout.receipt(&self.base_evidence));

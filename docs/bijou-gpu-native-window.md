@@ -40,15 +40,17 @@ display scale factor, present mode and visible grid extent in physical pixels. S
 The first receipt records a presentation submission that returned without a scoped GPU error. The host requests one follow-up redraw so the next acquisition can detect a lost or outdated surface. Desktop composition is outside the receipt boundary.
 
 The window can resize. Resize events configure the surface at the supplied physical size
-and submit a frame in the same event handler. A scale change reads the current inner size
-and applies the new scale factor. A subsequent platform resize uses its reported size.
+and submit a frame in the same event handler. A scale change schedules a redraw. A paired native resize supplies the new physical size.
+If the size stays unchanged, the scheduled redraw reads the committed inner size and applies
+the new scale factor.
 The cell width and height remain the glyph pack's physical pixel dimensions at every
 scale. The visible column count is the lesser of the file width and the surface width
 divided by the cell width, rounded down. Apply the same rule to rows. The grid remains at
 the upper left. The shader copies visible cell pixels one-to-one and paints the rest
 of the surface with the canonical background. A surface smaller than one cell shows only
 background. A zero width or height suspends configuration and presentation until both
-dimensions are positive.
+dimensions are positive. The host constrains the window to the device texture limit and
+waits through any transient oversized event. Minimized and occluded windows skip acquisition.
 
 The receipt fields `surfaceWidthPx`, `surfaceHeightPx`, `visibleGridWidthPx`,
 `visibleGridHeightPx`, `scaleFactor`, `adapter`, and `presentMode` describe the

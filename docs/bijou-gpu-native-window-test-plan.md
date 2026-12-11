@@ -20,6 +20,8 @@ the first command, clearing the display environment for its child process.
 | Canonical frame matches the 67 × 117 paint golden | `paint_golden_and_display_bytes_match_on_unorm_and_srgb` (adapter) |
 | Display transfer retains every color and fills the extra row and column with the background | Same adapter test, on RGBA and BGRA targets with both UNORM and sRGB encoding |
 | Resize and scale events configure and present at physical size, report current facts, clip to whole cells and suspend at zero area | `resize_and_scale_present_immediately_with_physical_facts` |
+| DPI events that precede a physical resize or arrive alone | `dpi_notifications_wait_for_committed_size_or_request_a_redraw` |
+| Zero and oversized dimensions suspend configuration, hidden windows skip acquisition, and supported sizes recover | `unsupported_sizes_and_hidden_redraws_skip_acquisition_and_recover` |
 | Two hundred seeded size and scale changes retain whole-cell placement | `seeded_200_changes_keep_whole_cells_at_both_scales` |
 | Whole-cell clipping retains source pixels inside one cell and paints background elsewhere | `paint_golden_and_display_bytes_match_on_unorm_and_srgb`, on a real adapter with four surface formats |
 | A native window presents and exits 0 on close | Run the [fixture command](./bijou-gpu-native-window.md), check its two hashes, then press the native close control and inspect the exit status |
