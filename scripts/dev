@@ -22,7 +22,7 @@ def main():
 
     # The devrun environment is isolated from the host. Apply the build limit inside its command.
     if command:
-        command = ["env", "CARGO_BUILD_JOBS=2", *command]
+        command = ["bash", "-c", 'export CARGO_BUILD_JOBS=2; "$@"', "geordi-dev", *command]
     os.execv(runner, [runner, "geordi", str(repo), "--image", image, *options, "--", *command])
 
 
