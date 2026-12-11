@@ -1,14 +1,21 @@
 // The NUL terminator is part of the geordi-frame-hash/1 domain separator.
 const domain = new TextEncoder().encode('geordi-frame/1\0');
 
+export class FrameHashInputError extends RangeError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FrameHashInputError';
+  }
+}
+
 export async function frameHash(width: number, height: number, rgba: Uint8Array): Promise<string> {
   for (const dimension of [width, height]) {
     if (!Number.isInteger(dimension) || dimension < 0 || dimension > 0xffff_ffff) {
-      throw new RangeError('Frame dimensions must be unsigned 32-bit integers');
+      throw new FrameHashInputError('Frame dimensions must be unsigned 32-bit integers');
     }
   }
   if (rgba.byteLength !== width * height * 4) {
-    throw new RangeError('Frame dimensions must match the straight RGBA8 payload');
+    throw new FrameHashInputError('Frame dimensions must match the straight RGBA8 payload');
   }
 
   const headerSize = domain.length + 12;
