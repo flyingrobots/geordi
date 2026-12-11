@@ -34,10 +34,12 @@ mod tests {
 
     #[test]
     fn matches_shared_frame_hash_vectors() -> Result<(), alloc::string::String> {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../../fixtures/render-everywhere/frame-hash-vectors.geordi.json"
-        ))
-        .map_err(|e| alloc::format!("{e}"))?;
+        let source =
+            include_str!("../../../fixtures/render-everywhere/frame-hash-vectors.geordi.json");
+        let fixture: Value = serde_json::from_str(source).map_err(|e| alloc::format!("{e}"))?;
+        let canonical =
+            serde_json::to_string_pretty(&fixture).map_err(|e| alloc::format!("{e}"))?;
+        assert_eq!(source, alloc::format!("{canonical}\n"));
         assert_eq!(fixture["profile"], "geordi-frame-hash/1");
         let vectors = fixture["vectors"]
             .as_array()
