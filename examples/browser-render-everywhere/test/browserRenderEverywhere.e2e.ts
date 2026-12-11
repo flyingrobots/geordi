@@ -427,6 +427,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     const canvasPrototype = CanvasRenderingContext2D.prototype;
     const uploads = new WeakMap<HTMLCanvasElement, ImageData>();
     window.__geordiUploads = uploads;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Reflect.apply forwards the real canvas context.
     const originalUpload = canvasPrototype.putImageData;
     canvasPrototype.putImageData = function (image: ImageData, x: number, y: number, ...dirty: number[]) {
       Reflect.apply(originalUpload, this, [image, x, y, ...dirty]);
