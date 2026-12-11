@@ -108,6 +108,27 @@ describe('buildIdentifierMap', () => {
     expect(map.get('footer')).toBe('Footer');
   });
 
+  it('keeps suffix-shaped bases and returns unique values in caller order', () => {
+    const expected = new Map([
+      ['foo', 'Foo'],
+      ['foo!', 'Foo__3'],
+      ['foo__2', 'Foo__2'],
+    ]);
+    for (const sources of [['foo', 'foo!', 'foo__2'], ['foo__2', 'foo!', 'foo']]) {
+      const map = buildIdentifierMap(sources);
+      expect(map).toBeInstanceOf(Map);
+      expect([...map.keys()]).toEqual(sources);
+      expect([...map.values()]).toEqual(sources.map((source) => expected.get(source)));
+    }
+  });
+
+  it('skips consecutive occupied suffixes and preserves nested suffix-shaped bases', () => {
+    const sources = ['foo!', 'foo!!', 'foo', 'foo__2!', 'foo__2', 'foo__2__2', 'foo__3'];
+    expect([...buildIdentifierMap(sources).values()]).toEqual([
+      'Foo__4', 'Foo__5', 'Foo', 'Foo__2__3', 'Foo__2', 'Foo__2__2', 'Foo__3',
+    ]);
+  });
+
   it('two sources normalizing to same identifier → earlier bytewise wins unsuffixed', () => {
     // 'foo-bar' → 'FooBar'; 'fooBar' → 'FooBar'
     // Bytewise: '-' (0x2D) < 'B' (0x42), so 'foo-bar' < 'fooBar' → 'foo-bar' wins unsuffixed
