@@ -28,9 +28,9 @@ swapchain and converts sRGB code values to linear light when the swapchain itsel
 encoding. Platform rounding of the requested window size can leave an additional margin, which
 also uses the default background.
 
-After the first presentation, stdout reports one JSON object with the prepared-buffer and
+After the first successful presentation submission, stdout reports one JSON object with the prepared-buffer and
 offscreen-frame SHA-256 digests, shader digest, adapter name, backend, physical surface dimensions
-and scale factor. The hash source is `offscreen-target`. On the fixture above:
+and scale factor. Submission confirms that wgpu accepted the presentation request. Physical display of the frame is unobserved. The hash source is `offscreen-target`. On the fixture above:
 
 | Field | SHA-256 |
 | --- | --- |

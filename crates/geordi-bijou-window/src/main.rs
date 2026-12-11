@@ -90,11 +90,15 @@ fn run() -> Result<(), host::Failure> {
 }
 
 fn main() -> ExitCode {
-    if let Err(error) = run() {
-        eprintln!(
-            "{}",
-            serde_json::json!({"code":error.code,"message":error.detail})
-        );
+    exit_status(run(), |diagnostic| eprintln!("{diagnostic}"))
+}
+
+fn exit_status(
+    result: Result<(), host::Failure>,
+    emit: impl FnOnce(serde_json::Value),
+) -> ExitCode {
+    if let Err(error) = result {
+        emit(serde_json::json!({"code":error.code,"message":error.detail}));
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

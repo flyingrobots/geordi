@@ -99,19 +99,20 @@ impl ApplicationHandler for App<'_> {
 fn restore_surface<T>(
     already_retried: bool,
     lost: bool,
-    current: &mut T,
-    recreate: impl FnOnce() -> Result<T, Failure>,
+    current: &mut Option<T>,
+    recreate: impl FnOnce() -> Result<T, String>,
     configure: impl FnOnce(&T) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
     if already_retried {
         return Err(fault("surface unavailable after recovery"));
     }
     if lost {
-        let replacement = recreate()?;
+        drop(current.take());
+        let replacement = recreate().map_err(fault)?;
         configure(&replacement)?;
-        *current = replacement;
+        *current = Some(replacement);
     } else {
-        configure(current)?;
+        configure(current.as_ref().ok_or_else(|| fault("surface missing"))?)?;
     }
     Ok(())
 }
@@ -140,7 +141,7 @@ fn configure_surface(
 struct Presenter {
     window: Arc<Window>,
     instance: wgpu::Instance,
-    surface: wgpu::Surface<'static>,
+    surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -229,7 +230,7 @@ impl Presenter {
         Ok(Self {
             window,
             instance,
-            surface,
+            surface: Some(surface),
             config,
             device,
             queue,
@@ -240,7 +241,11 @@ impl Presenter {
     }
     fn present(&mut self) -> Result<(), Failure> {
         use wgpu::CurrentSurfaceTexture as Acquired;
-        let frame = match gpu_checked(&self.device, || self.surface.get_current_texture())? {
+        let surface = self
+            .surface
+            .as_ref()
+            .ok_or_else(|| fault("surface missing"))?;
+        let frame = match gpu_checked(&self.device, || surface.get_current_texture())? {
             Acquired::Success(frame) | Acquired::Suboptimal(frame) => frame,
             Acquired::Timeout => {
                 self.window.request_redraw();
@@ -255,7 +260,7 @@ impl Presenter {
                     || {
                         self.instance
                             .create_surface(self.window.clone())
-                            .map_err(|error| display_error(error.to_string()))
+                            .map_err(|error| error.to_string())
                     },
                     |surface| configure_surface(surface, &self.device, &self.config),
                 )?;
@@ -276,12 +281,24 @@ impl Presenter {
             );
         })?;
         self.window.pre_present_notify();
-        frame.present();
-        if let Some(report) = self.evidence.take() {
-            println!("{report}");
-        }
-        Ok(())
+        submit_with_receipt(
+            || gpu_checked(&self.device, || frame.present()),
+            &mut self.evidence,
+            |report| println!("{report}"),
+        )
     }
+}
+
+fn submit_with_receipt(
+    submit: impl FnOnce() -> Result<(), Failure>,
+    evidence: &mut Option<serde_json::Value>,
+    emit: impl FnOnce(serde_json::Value),
+) -> Result<(), Failure> {
+    submit()?;
+    if let Some(report) = evidence.take() {
+        emit(report);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -289,9 +306,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lost_surface_is_released_before_recreation() {
+        use std::cell::Cell;
+        struct Surface<'a>(&'a Cell<bool>);
+        impl Drop for Surface<'_> {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let released = Cell::new(false);
+        let mut surface = Some(Surface(&released));
+        let mut configured = false;
+        let result = restore_surface(
+            false,
+            true,
+            &mut surface,
+            || {
+                assert!(released.get());
+                Err("recreation failed".into())
+            },
+            |_| {
+                configured = true;
+                Ok(())
+            },
+        );
+        assert_eq!(
+            result.err().map(|e| e.code),
+            Some(ErrorCode::RendererFault.as_str())
+        );
+        assert!(surface.is_none());
+        assert!(!configured);
+    }
+
+    #[test]
+    fn failed_submission_emits_only_a_failure_diagnostic() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let result = submit_with_receipt(
+            || Err(fault("present failed")),
+            &mut Some(serde_json::json!({})),
+            |report| stdout.push(report),
+        );
+        let status = crate::exit_status(result, |diagnostic| stderr.push(diagnostic));
+        assert_eq!(status, std::process::ExitCode::FAILURE);
+        assert!(stdout.is_empty());
+        assert_eq!(
+            stderr,
+            [
+                serde_json::json!({"code":ErrorCode::RendererFault.as_str(),"message":"present failed"})
+            ]
+        );
+    }
+
+    #[test]
     fn recovery_rejects_an_unconfigurable_surface() {
         for lost in [false, true] {
-            let mut current = "original";
+            let mut current = Some("original");
             let result = restore_surface(
                 false,
                 lost,
@@ -306,7 +376,7 @@ mod tests {
                 result.err().map(|error| error.code),
                 Some(ErrorCode::RendererFault.as_str())
             );
-            assert_eq!(current, "original");
+            assert_eq!(current, if lost { None } else { Some("original") });
         }
     }
 
@@ -322,7 +392,7 @@ mod tests {
             let result = restore_surface(
                 retried,
                 lost,
-                &mut (),
+                &mut Some(()),
                 || {
                     calls += 1;
                     Ok(())
