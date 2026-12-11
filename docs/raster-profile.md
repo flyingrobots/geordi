@@ -175,3 +175,26 @@ direction. Keep a change of direction at a foldback. Fewer than two distinct poi
 an empty path. The minimum positive width is one raw unit (1/256 pixel). Subpixel
 geometry can collapse during corner rounding or produce zero coverage in an individual
 pixel. Negative widths and corners outside signed Q24.8 return an error.
+
+## Dashed polyline strokes
+
+`stroke_dashed_polyline` accepts alternating dash and gap lengths and a signed
+start phase, all in raw Q24.8 coordinates. Start in the first dash and advance
+by the phase modulo the period. Repeat an odd-length list twice to recover its
+starting parity. Skip zero-length entries. Reject an empty list, a negative
+length, or a list whose period is zero.
+
+Measure arc distance with 30 fractional bits below the raw coordinate unit.
+For a nonzero segment with squared raw length s, use the nearest integer to
+√(s × 2⁶⁰). Its integer square root k rounds up exactly when s × 2⁶⁰ − k² > k.
+Promote pattern lengths to the same units exactly. Carry the remaining
+distance in the current pattern entry from segment to segment, including
+across corners. Ignore repeated points and combine collinear edges continuing
+in the same direction before measuring them.
+
+At a boundary a distance u along a segment of measured length L, evaluate
+each coordinate as (start × L + delta × u) / L and round once to the
+nearest raw unit, ties toward positive infinity. Retain original vertices
+within each positive dash. A positive gap ends the dash; a zero gap does
+not split it. Stroke every resulting piece with the selected caps and joins.
+Fill all outlines together once with nonzero winding.
