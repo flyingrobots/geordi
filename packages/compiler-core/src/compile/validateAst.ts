@@ -113,7 +113,7 @@ export function validateCanonicalAst(
     }
   }
 
-  // 5. cycleDetection — iterative Kahn's on parentId DAG
+  // 5. Report cycle members in input order.
   const cycleIds = detectCycles(ast);
   for (const nodeId of cycleIds) {
     diagnostics.push({
@@ -150,58 +150,58 @@ export function validateCanonicalAst(
 }
 
 /**
- * Iterative Kahn's algorithm on the parentId DAG.
- * Returns the IDs of nodes that are part of a cycle (i.e., were never processed).
+ * Find strongly connected components in two iterative passes. Duplicate declarations
+ * can give one ID multiple parents, even though a valid scene has at most one.
  */
 function detectCycles(ast: CanonicalSceneAst): string[] {
-  // inDegree[id] = number of children pointing to this node as parent
-  // Actually: we do Kahn's on the parent→child direction.
-  // edge: parentId → childId
-  // in-degree of a node = number of parents it has (0 or 1 for a tree, but we handle multi-parent)
-
-  const inDegree = new Map<string, number>();
-  const children = new Map<string, string[]>(); // parent → children
-
-  for (const node of ast.nodes) {
-    if (!inDegree.has(node.id)) inDegree.set(node.id, 0);
-    if (!children.has(node.id)) children.set(node.id, []);
+  const parents = new Map<string, string[]>();
+  const children = new Map<string, string[]>();
+  for (const { id } of ast.nodes) {
+    parents.set(id, []);
+    children.set(id, []);
+  }
+  for (const { id, parentId } of ast.nodes) {
+    if (parentId === undefined || !parents.has(parentId)) continue;
+    parents.get(id)?.push(parentId);
+    children.get(parentId)?.push(id);
   }
 
-  for (const node of ast.nodes) {
-    if (node.parentId !== undefined && inDegree.has(node.parentId)) {
-      // node.id has parentId as a parent; in-degree of node.id += 1
-      inDegree.set(node.id, (inDegree.get(node.id) ?? 0) + 1);
-      const ch = children.get(node.parentId) ?? [];
-      ch.push(node.id);
-      children.set(node.parentId, ch);
+  const seen = new Set<string>();
+  const finished: string[] = [];
+  for (const root of parents.keys()) {
+    if (seen.has(root)) continue;
+    const stack = [{ id: root, exiting: false }];
+    for (let visit = stack.pop(); visit !== undefined; visit = stack.pop()) {
+      if (visit.exiting) {
+        finished.push(visit.id);
+      } else if (!seen.has(visit.id)) {
+        seen.add(visit.id);
+        stack.push({ id: visit.id, exiting: true });
+        for (const parent of parents.get(visit.id) ?? []) {
+          stack.push({ id: parent, exiting: false });
+        }
+      }
     }
   }
 
-  // Start with nodes that have no parents
-  const queue: string[] = [];
-  for (const [id, deg] of inDegree) {
-    if (deg === 0) queue.push(id);
-  }
-
-  let processed = 0;
-  let qi = 0;
-  while (qi < queue.length) {
-    const id = queue[qi++];
-    processed++;
-    for (const child of children.get(id) ?? []) {
-      const newDeg = (inDegree.get(child) ?? 0) - 1;
-      inDegree.set(child, newDeg);
-      if (newDeg === 0) queue.push(child);
+  const cyclic = new Set<string>();
+  seen.clear();
+  for (const root of finished.reverse()) {
+    if (seen.has(root)) continue;
+    const component: string[] = [];
+    const stack = [root];
+    seen.add(root);
+    for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+      component.push(id);
+      for (const child of children.get(id) ?? []) {
+        if (seen.has(child)) continue;
+        seen.add(child);
+        stack.push(child);
+      }
+    }
+    if (component.length > 1 || parents.get(root)?.includes(root)) {
+      for (const id of component) cyclic.add(id);
     }
   }
-
-  // Any node not processed is in a cycle
-  // Compare against inDegree.size (unique nodes) — not ast.nodes.length which includes duplicates
-  if (processed === inDegree.size) return [];
-
-  const cycleNodes: string[] = [];
-  for (const [id, deg] of inDegree) {
-    if (deg > 0) cycleNodes.push(id);
-  }
-  return cycleNodes;
+  return [...parents.keys()].filter(id => cyclic.has(id));
 }
