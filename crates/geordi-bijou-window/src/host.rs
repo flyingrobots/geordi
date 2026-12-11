@@ -1,0 +1,282 @@
+//! Fixed-size, close-only native surface lifecycle.
+
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "these binary-internal items must be visible to their parent; workspace unreachable_pub forbids public visibility"
+)]
+
+use super::{Scene, display::Transfer};
+use geordi_bijou_shadergen::sha256_hex;
+use geordi_bijou_wgpu_proof::{ErrorCode, ProofError, render_on_device};
+use std::sync::Arc;
+use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::window::{Window, WindowButtons, WindowId};
+
+#[derive(Debug)]
+pub(super) struct Failure {
+    pub(super) code: &'static str,
+    pub(super) detail: String,
+}
+impl From<ProofError> for Failure {
+    fn from(error: ProofError) -> Self {
+        Self {
+            code: error.code.as_str(),
+            detail: error.to_string(),
+        }
+    }
+}
+fn display_error(error: impl Into<String>) -> Failure {
+    Failure {
+        code: "GEORDI_E_BIJOU_DISPLAY_UNAVAILABLE",
+        detail: error.into(),
+    }
+}
+fn fault(error: impl Into<String>) -> Failure {
+    Failure {
+        code: ErrorCode::RendererFault.as_str(),
+        detail: error.into(),
+    }
+}
+
+pub(super) fn open(scene: &Scene) -> Result<(), Failure> {
+    let events = EventLoop::new().map_err(|error| display_error(error.to_string()))?;
+    let mut app = App {
+        scene,
+        gpu: None,
+        error: None,
+    };
+    events
+        .run_app(&mut app)
+        .map_err(|error| display_error(error.to_string()))?;
+    app.error.map_or(Ok(()), Err)
+}
+
+struct App<'a> {
+    scene: &'a Scene,
+    gpu: Option<Presenter>,
+    error: Option<Failure>,
+}
+
+impl ApplicationHandler for App<'_> {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.gpu.is_some() {
+            return;
+        }
+        match Presenter::new(events, self.scene) {
+            Ok(gpu) => {
+                gpu.window.request_redraw();
+                self.gpu = Some(gpu);
+            }
+            Err(error) => {
+                self.error = Some(error);
+                events.exit();
+            }
+        }
+    }
+    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let Some(gpu) = &mut self.gpu else {
+            return;
+        };
+        match event {
+            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::RedrawRequested => {
+                if let Err(error) = gpu.present() {
+                    self.error = Some(error);
+                    events.exit();
+                }
+            }
+            WindowEvent::Occluded(false) => gpu.window.request_redraw(),
+            _ => {}
+        }
+    }
+}
+
+/// Recover a lost surface by creating a new surface before configuring it. An outdated
+/// surface only needs reconfiguration. One failed recovery is reported to the caller.
+fn restore_surface(
+    already_retried: bool,
+    lost: bool,
+    recreate: impl FnOnce() -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    if already_retried {
+        return Err(fault("surface unavailable after recovery"));
+    }
+    if lost {
+        recreate()?;
+    }
+    Ok(())
+}
+
+struct Presenter {
+    window: Arc<Window>,
+    instance: wgpu::Instance,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    transfer: Transfer,
+    evidence: Option<serde_json::Value>,
+    recovering: bool,
+}
+
+impl Presenter {
+    fn new(events: &ActiveEventLoop, scene: &Scene) -> Result<Self, Failure> {
+        #[cfg(target_os = "macos")]
+        if events.available_monitors().next().is_none() {
+            return Err(display_error("no monitor is available"));
+        }
+        let requested = PhysicalSize::new(scene.frame.canvas_px_w, scene.frame.canvas_px_h);
+        let attributes = Window::default_attributes()
+            .with_title("Geordi — Bijou cells")
+            .with_inner_size(requested)
+            .with_resizable(false)
+            .with_enabled_buttons(WindowButtons::CLOSE);
+        let window = Arc::new(
+            events
+                .create_window(attributes)
+                .map_err(|error| display_error(error.to_string()))?,
+        );
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(
+            Box::new(events.owned_display_handle()),
+        ));
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|error| display_error(error.to_string()))?;
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        }))
+        .map_err(|e| Failure {
+            code: ErrorCode::BackendUnavailable.as_str(),
+            detail: e.to_string(),
+        })?;
+        let size = window.inner_size();
+        if size.width < requested.width || size.height < requested.height {
+            return Err(display_error(
+                "the window cannot accommodate the requested physical canvas",
+            ));
+        }
+        let caps = surface.get_capabilities(&adapter);
+        let mut config = surface
+            .get_default_config(&adapter, size.width, size.height)
+            .ok_or_else(|| display_error("adapter cannot present to this window"))?;
+        config.format = [
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        ]
+        .into_iter()
+        .find(|f| caps.formats.contains(f))
+        .ok_or_else(|| display_error("surface has no supported 8-bit RGBA format"))?;
+        let mut limits = wgpu::Limits::downlevel_defaults();
+        limits.max_texture_dimension_2d = adapter.limits().max_texture_dimension_2d;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .map_err(|e| Failure {
+            code: ErrorCode::BackendUnavailable.as_str(),
+            detail: e.to_string(),
+        })?;
+        let (target, rgba) = render_on_device(
+            &device,
+            &queue,
+            &scene.shader,
+            &scene.prepared,
+            &scene.pack,
+            &scene.frame,
+        )?;
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        surface.configure(&device, &config);
+        let transfer = Transfer::new(&device, config.format, &target);
+        if let Some(error) = pollster::block_on(scope.pop()) {
+            return Err(fault(error.to_string()));
+        }
+        let info = adapter.get_info();
+        let evidence = Some(serde_json::json!({
+            "preparedBufferSha256":scene.prepared.sha256(), "frameRgbaSha256":sha256_hex(&rgba),
+            "assembledWgslSha256":scene.shader.assembled_wgsl_sha256, "frameSource":"offscreen-target",
+            "surfaceWidthPx":size.width,"surfaceHeightPx":size.height,"scaleFactor":window.scale_factor(),
+            "adapter":info.name,"backend":info.backend.to_str(),
+        }));
+        Ok(Self {
+            window,
+            instance,
+            surface,
+            config,
+            device,
+            queue,
+            transfer,
+            evidence,
+            recovering: false,
+        })
+    }
+    fn present(&mut self) -> Result<(), Failure> {
+        use wgpu::CurrentSurfaceTexture as Acquired;
+        let frame = match self.surface.get_current_texture() {
+            Acquired::Success(frame) | Acquired::Suboptimal(frame) => frame,
+            Acquired::Timeout => {
+                self.window.request_redraw();
+                return Ok(());
+            }
+            Acquired::Occluded => return Ok(()),
+            state @ (Acquired::Lost | Acquired::Outdated) => {
+                restore_surface(self.recovering, matches!(state, Acquired::Lost), || {
+                    self.surface = self
+                        .instance
+                        .create_surface(self.window.clone())
+                        .map_err(|error| display_error(error.to_string()))?;
+                    Ok(())
+                })?;
+                self.surface.configure(&self.device, &self.config);
+                self.recovering = true;
+                self.window.request_redraw();
+                return Ok(());
+            }
+            Acquired::Validation => return Err(fault("surface acquisition failed validation")),
+        };
+        self.recovering = false;
+        self.transfer.draw(
+            &self.device,
+            &self.queue,
+            &frame
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default()),
+        );
+        self.window.pre_present_notify();
+        frame.present();
+        if let Some(report) = self.evidence.take() {
+            println!("{report}");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loss_recreates_once_and_outdated_keeps_the_surface() {
+        for (retried, lost, expected_calls, success) in [
+            (false, true, 1, true),
+            (false, false, 0, true),
+            (true, true, 0, false),
+            (true, false, 0, false),
+        ] {
+            let mut calls = 0;
+            let result = restore_surface(retried, lost, || {
+                calls += 1;
+                Ok(())
+            });
+            assert_eq!((calls, result.is_ok()), (expected_calls, success));
+            if let Err(error) = result {
+                assert_eq!(error.code, ErrorCode::RendererFault.as_str());
+            }
+        }
+    }
+}
