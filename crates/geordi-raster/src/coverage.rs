@@ -64,7 +64,7 @@ struct Cell {
     area: Fraction,
 }
 
-fn column_offset(index: Fraction, first: i64, length: usize) -> usize {
+fn column_offset(index: &Fraction, first: i64, length: usize) -> usize {
     (index.to_integer() - first)
         .to_usize()
         .unwrap_or(0)
@@ -73,8 +73,8 @@ fn column_offset(index: Fraction, first: i64, length: usize) -> usize {
 
 fn add_boundary(cells: &mut [Cell], first: i64, x0: &Fraction, x1: &Fraction, dy: &Fraction) {
     let (lo, hi) = (min(x0, x1), max(x0, x1));
-    let start = column_offset((lo / integer(256)).floor(), first, cells.len());
-    let end = column_offset((hi / integer(256)).ceil(), first, cells.len());
+    let start = column_offset(&(lo / integer(256)).floor(), first, cells.len());
+    let end = column_offset(&(hi / integer(256)).ceil(), first, cells.len());
     // Every column wholly left of this boundary receives the full band's
     // height. Two difference updates cover that run, even for off-frame edges.
     if start > 0 {
@@ -95,26 +95,49 @@ fn add_boundary(cells: &mut [Cell], first: i64, x0: &Fraction, x1: &Fraction, dy
     }
 }
 
-fn band_cuts(active: &[&Edge], top: i64) -> Vec<Fraction> {
+fn band_cuts(active: &[&Edge], top: i64, first: i64, end: i64) -> Vec<Fraction> {
     let bottom = top + 256;
+    let left = integer(first * 256);
+    let right = integer(end * 256);
     let mut cuts = vec![integer(top), integer(bottom)];
-    for (index, edge) in active.iter().enumerate() {
+    let mut visible = Vec::<&Edge>::new();
+    for &edge in active {
         for y in [edge.top, edge.bottom] {
             if top < y && y < bottom {
                 cuts.push(integer(y));
             }
         }
-        for other in &active[..index] {
+        let start = integer(top.max(edge.top));
+        let stop = integer(bottom.min(edge.bottom));
+        let a = edge.x(&start);
+        let b = edge.x(&stop);
+        if max(&a, &b) <= &left || min(&a, &b) >= &right {
+            continue;
+        }
+        // An off-frame boundary has constant clamped x. Cut where it enters
+        // or leaves the frame so off-frame edge order cannot select a wrong
+        // boundary for an in-frame portion of the same band.
+        if !edge.slope.is_zero() {
+            for side in [&left, &right] {
+                let y = (side - &edge.intercept) / &edge.slope;
+                if start < y && y < stop {
+                    cuts.push(y);
+                }
+            }
+        }
+        for other in &visible {
             if edge.slope == other.slope {
                 continue;
             }
-            let start = integer(top.max(edge.top).max(other.top));
-            let end = integer(bottom.min(edge.bottom).min(other.bottom));
             let y = (&other.intercept - &edge.intercept) / (&edge.slope - &other.slope);
-            if start < y && y < end {
-                cuts.push(y);
+            if start < y && y < stop && integer(other.top) < y && y < integer(other.bottom) {
+                let x = edge.x(&y);
+                if left < x && x < right {
+                    cuts.push(y);
+                }
             }
         }
+        visible.push(edge);
     }
     cuts.sort_unstable();
     cuts.dedup();
@@ -192,7 +215,7 @@ impl Frame {
                 .iter()
                 .filter(|edge| edge.top < y + 256 && y < edge.bottom)
                 .collect();
-            let cuts = band_cuts(&active, y);
+            let cuts = band_cuts(&active, y, first, end);
             for band in cuts.windows(2) {
                 accumulate_band(&active, &band[0], &band[1], first, &mut cells);
             }

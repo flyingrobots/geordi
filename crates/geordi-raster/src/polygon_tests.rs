@@ -46,6 +46,11 @@ fn sloping_edges_and_self_intersections() -> Result<(), FrameError> {
         mask(&[(0, 0), (256, 256), (0, 256), (256, 0)], 1, 1)?,
         [128]
     );
+    // The crossing is outside the left edge. The two visible triangle tips total 1/8 pixel.
+    assert_eq!(
+        mask(&[(-384, 0), (128, 256), (-384, 256), (128, 0)], 1, 1)?,
+        [32]
+    );
     let twice = [
         (0, 0),
         (256, 0),
