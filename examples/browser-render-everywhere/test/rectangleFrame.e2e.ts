@@ -24,7 +24,7 @@ function rectangleGolden() {
   throw new MissingRectangleGoldenError();
 }
 
-test('the rectangle canvas has the shared canonical frame hash', async ({ page }) => {
+test('the rectangle canvas has the shared canonical frame hash', { tag: '@frame-hash' }, async ({ page }) => {
   const golden = rectangleGolden();
   await page.addInitScript(() => {
     class UnexpectedFrameReadbackError extends Error {}
