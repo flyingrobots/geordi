@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { canonicalJsonPort, type JsonValue } from '@flyingrobots/geordi-core';
 import {
   parseRenderFixtureManifest,
@@ -404,6 +404,27 @@ function assertStrictTextProbe(
   }
 }
 
+async function expectVisibleCanonicalFrame(canvas: Locator): Promise<void> {
+  const displayed = await canvas.screenshot();
+  const reference = await canvas.evaluateHandle((element: HTMLCanvasElement & { copyCanonicalRgba(): Uint8Array<ArrayBuffer> }) => {
+    const blank = element.cloneNode(false) as HTMLCanvasElement;
+    element.replaceWith(blank);
+    return { original: element, blank };
+  });
+  try {
+    const blank = await canvas.screenshot();
+    expect(displayed.equals(blank)).toBe(false);
+    await reference.evaluate(({ original, blank: surface }) => {
+      const rgba = original.copyCanonicalRgba();
+      surface.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba), surface.width, surface.height), 0, 0);
+    });
+    expect(await canvas.screenshot()).toEqual(displayed);
+  } finally {
+    await reference.evaluate(({ original, blank }) => blank.replaceWith(original));
+    await reference.dispose();
+  }
+}
+
 test('renders the shared hello-panel fixture with exact browser pixel probes', async ({ page }) => {
   const manifest = loadManifest();
   const compiledSceneSource = loadCompiledSceneSource();
@@ -667,6 +688,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     };
   }, probeInputs(manifest.pixelProbes));
 
+  await expectVisibleCanonicalFrame(rectanglePanel.locator('canvas'));
   const snapshot = snapshotFromEvaluation(evaluation);
   expect(snapshot.canvasCount).toBe(1);
   expect(snapshot.width).toBe(manifest.canvas.width);
@@ -781,6 +803,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
       width: canvas.width,
     };
   }, strictTextProbeInputs(strictTextProbePolicy.probes));
+  await expectVisibleCanonicalFrame(textPanel.locator('canvas'));
   const strictTextSnapshot = strictTextSnapshotFromEvaluation(strictTextEvaluation);
   expect(strictTextProbePolicy.fixtureId).toBe(strictTextFixture.id);
   expect(strictTextProbePolicy.evidencePackId).toBe(
