@@ -213,6 +213,7 @@ the browser canvas.
 
 ## Browser raster WASM build
 
-Run `pnpm build:wasm` from the repository root. The command builds the locked release crate, checks its byte size, and copies it to `public/geordi_raster_wasm.wasm` in this harness. Vite serves the standalone module at `/geordi_raster_wasm.wasm`. Browser tests run the build automatically. Git ignores the generated module.
+Development, production build and Chromium test commands stage the module automatically. To build
+only the module, run `pnpm build:wasm` from the repository root. The command builds the locked release crate, checks its byte size, and copies it to `public/geordi_raster_wasm.wasm` in this harness. Vite serves the standalone module at `/geordi_raster_wasm.wasm`. Browser tests run the build automatically. Git ignores the generated module.
 
 The first release build with pinned Rust 1.96.0 measured 368,410 bytes. The size ceiling is 460,512 bytes, rounded down from 125 percent of that baseline.
