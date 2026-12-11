@@ -33,7 +33,7 @@
     "test:render-everywhere:gpvue": "pnpm --filter @flyingrobots/geordi-core build && pnpm --filter @flyingrobots/geordi-render-fixture build && pnpm --filter @flyingrobots/geordi-gpvue build && node --experimental-strip-types scripts/render-everywhere-gpvue-smoke.ts",
     "test:repo-sludge": "node scripts/check-repo-sludge.mjs",
     "test:coverage": "turbo run test:coverage",
-    "lint": "pnpm lint:root && turbo run lint",
+    "lint": "pnpm lint:root && turbo run lint --concurrency=2",
     "lint:md": "markdownlint-cli2",
     "lint:root": "eslint . --max-warnings 0 && pnpm lint:md && node scripts/check-core-artifact-literals.mjs && node scripts/ban-nondeterminism.mjs",
     "check:determinism": "node scripts/ban-nondeterminism.mjs && eslint --max-warnings 0 packages/core/src packages/compiler-core/src packages/schema-graphql/src packages/wesley-generator/src packages/profunctor-page/src packages/bijou-gpu/src",

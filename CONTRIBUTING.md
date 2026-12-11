@@ -9,7 +9,12 @@ checkout by running `scripts/build-image 1.96.0` first and then
 
 Use `scripts/dev --fetch -- cargo test --locked --workspace` to populate the Rust dependency
 cache and run the workspace tests. Subsequent runs can use `scripts/dev -- cargo test` with
-network access disabled. For JavaScript validation, commit the changes under test and run the gates with history so the
+network access disabled. The guarded command sets `CARGO_BUILD_JOBS=2` to bound concurrent
+compiler processes within the runner's 8 GiB limit. To select a different job count for a
+particular build, pass Cargo's `-j` option. The root lint command runs its workspace-wide
+checks first, then runs at most two package ESLint processes together.
+
+For JavaScript validation, commit the changes under test and run the gates with history so the
 contract replay can read its two historical commits:
 
 ```sh
