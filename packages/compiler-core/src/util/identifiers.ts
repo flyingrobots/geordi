@@ -3,7 +3,7 @@ export interface IdentifierOptions {
   invalidStartPrefix: string;
   /** Prefix to prepend when the generated identifier collides with a reserved keyword */
   reservedPrefix: string;
-  /** Fallback identifier used when the source normalizes to an empty string */
+  /** Used verbatim for an empty normalized source when it is an identifier outside RESERVED; otherwise Anonymous. */
   emptyFallback: string;
 }
 
@@ -14,10 +14,12 @@ export class IdentifierMapDuplicateSourceError extends Error {
   }
 }
 
+const DEFAULT_EMPTY_FALLBACK = 'Anonymous';
+
 export const DEFAULT_OPTS: IdentifierOptions = {
   invalidStartPrefix: 'N',
   reservedPrefix: 'Kw',
-  emptyFallback: 'Anonymous',
+  emptyFallback: DEFAULT_EMPTY_FALLBACK,
 };
 
 /**
@@ -32,8 +34,8 @@ export const RESERVED = new Set<string>([
   'var', 'void', 'while', 'with', 'yield', 'async', 'await', 'of',
   // TypeScript-specific
   'abstract', 'as', 'asserts', 'any', 'boolean', 'constructor', 'declare', 'get',
-  'infer', 'interface', 'is', 'keyof', 'module', 'namespace', 'never', 'number',
-  'object', 'override', 'private', 'protected', 'public', 'readonly', 'require',
+  'implements', 'infer', 'interface', 'is', 'keyof', 'module', 'namespace', 'never', 'number',
+  'object', 'override', 'package', 'private', 'protected', 'public', 'readonly', 'require',
   'set', 'string', 'symbol', 'undefined', 'unique', 'unknown', 'from', 'global',
   'bigint', 'intrinsic',
   // Contextual keywords added in newer TypeScript / ECMAScript editions
@@ -48,6 +50,7 @@ export function cmpStr(a: string, b: string): number {
 }
 
 const IDENT_START_RE = /^[A-Za-z_$]/;
+const FALLBACK_IDENT_RE = /^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u;
 const NON_IDENT_RE = /[^A-Za-z0-9_$]+/g;
 
 /**
@@ -59,7 +62,7 @@ const NON_IDENT_RE = /[^A-Za-z0-9_$]+/g;
  * 3. PascalCase each segment and join
  * 4. If result starts with digit/invalid, prepend `opts.invalidStartPrefix`
  * 5. If result is a reserved keyword, prepend `opts.reservedPrefix`
- * 6. If result is empty, use `opts.emptyFallback`
+ * 6. If result is empty, use a valid configured fallback or Anonymous.
  */
 export function toTypeIdentifier(source: string, opts: IdentifierOptions = DEFAULT_OPTS): string {
   // Step 1: NFKC normalize
@@ -75,7 +78,10 @@ export function toTypeIdentifier(source: string, opts: IdentifierOptions = DEFAU
 
   // Step 6: empty fallback
   if (result.length === 0) {
-    return opts.emptyFallback;
+    const fallback = opts.emptyFallback;
+    return typeof fallback === 'string' && FALLBACK_IDENT_RE.test(fallback) && !RESERVED.has(fallback)
+      ? fallback
+      : DEFAULT_EMPTY_FALLBACK;
   }
 
   // Step 4: invalid start char
