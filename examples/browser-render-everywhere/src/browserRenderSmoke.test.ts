@@ -7,8 +7,6 @@ import { canonicalJsonPort, type JsonObject, type JsonValue } from '@flyingrobot
 import {
   parseRenderFixtureStrictTextFixtureManifest,
   RenderFixtureArtifactValidationError,
-  RenderFixtureInvalidStrictTextEvidenceCoverageError,
-  RenderFixtureInvalidStrictTextEvidenceLineBoxError,
 } from '@flyingrobots/geordi-render-fixture';
 import { BrowserRectangleRasterError } from './rectangleWasm.js';
 import {

@@ -496,6 +496,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   });
 
   await page.goto('/');
+  await expect(page.getByText('Rectangles and strict text use canonical WebAssembly pixels. The Bunny wireframe uses Canvas 2D.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Geordi Render Everywhere' })).toBeVisible();
   expect(servedCompiledManifest).toBe(true);
   expect(servedCompiledScene).toBe(true);

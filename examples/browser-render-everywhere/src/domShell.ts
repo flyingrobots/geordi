@@ -161,8 +161,12 @@ function createShell(
   });
   setActiveMode('bunny', modeSwitch.buttons, panels, heading.marker, rendererNames);
 
+  const renderingScope = document.createElement('p');
+  renderingScope.textContent = 'Rectangles and strict text use canonical WebAssembly pixels. The Bunny wireframe uses Canvas 2D.';
+
   shell.append(
     heading.element,
+    renderingScope,
     modeSwitch.element,
     rectanglePanel.panel,
     bunnyPanel.panel,

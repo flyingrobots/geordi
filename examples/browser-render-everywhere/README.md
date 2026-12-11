@@ -78,9 +78,8 @@ Run unit tests:
 pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test
 ```
 
-Install the Playwright engines for the workspace, then run the browser gate. The Chromium project
-runs the full suite. Firefox and WebKit select the tagged `@frame-hash` test. CI runs all three
-on Linux. The WebKit project allows 60 seconds for its test.
+Install the Playwright engines for the workspace, then run the browser gate. Chromium, Firefox, and
+WebKit each run the full suite on Linux CI. WebKit allows 60 seconds per test.
 
 ```bash
 pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install chromium firefox webkit
@@ -89,7 +88,7 @@ pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browse
 
 The Playwright gate compiles `source.gpvue` and routes the page's `fixture.json` and
 `scene.geordi.json` requests to the emitted manifest and scene artifact. It also switches to the
-strict `Text` panel, samples the strict text canvas using the fixture-local probe policy, verifies
+strict `Text` panel, samples the canonical WASM frame bytes using the fixture-local probe policy, verifies
 the rendered nonblank bounds stay inside the evidence-derived allowed bounds, and fails if the
 browser calls Canvas text APIs or `FontFace` while producing the strict text proof. When
 `GEORDI_RENDER_EVERYWHERE_COMPILED_MANIFEST` and `GEORDI_RENDER_EVERYWHERE_COMPILED_SCENE` are set,
