@@ -11,6 +11,8 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    env:
+      GEORDI_FRAME_EVIDENCE: ${{ github.workspace }}/target/frame-evidence
 
     steps:
       # Full history: the contract gate compares with the merge base, and its golden test replays
@@ -40,12 +42,13 @@ jobs:
         run: pnpm install
 
       - name: Verify integer raster coordinates and Wasm portability
+        id: native_frames
         run: |
           node scripts/check-no-float.mjs
           node scripts/check-raster-mir.mjs
           cargo clippy -p geordi-raster --all-targets -- -D warnings
           cargo clippy -p geordi-raster --target wasm32-unknown-unknown -- -D warnings
-          node --test scripts/check-no-float.test.mjs scripts/check-frame-hashes.test.mjs scripts/native-frame-hashes.test.mjs
+          node --test scripts/check-no-float.test.mjs scripts/check-frame-hashes.test.mjs scripts/native-frame-hashes.test.mjs scripts/diff-frames.test.mjs
           cargo build --locked -p native-render-everywhere
           node scripts/native-frame-hashes.mjs > "$RUNNER_TEMP/frame-hashes"
           node scripts/check-frame-hashes.mjs < "$RUNNER_TEMP/frame-hashes"
@@ -130,3 +133,41 @@ jobs:
 
       - name: Verify native strict text smoke gate (geordi fixture)
         run: cargo run -p native-render-everywhere -- --strict-text-smoke fixtures/render-everywhere/strict-text/geordi.strict-text.geordi.json
+
+      - name: Capture browser counterparts after an early native hash mismatch
+        if: ${{ failure() && steps.native_frames.outcome == 'failure' && hashFiles('target/frame-evidence/native/*.rgba') != '' }}
+        run: |
+          pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install --with-deps chromium firefox webkit
+          pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browser --grep 'the rectangle canvas has the shared canonical frame hash|strict text (geordi|text-0123) reproduces the native frame'
+
+      - name: Upload native frame evidence
+        if: ${{ failure() && hashFiles('target/frame-evidence/native/*.rgba') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-diff-native
+          path: target/frame-evidence/native/
+          if-no-files-found: error
+
+      - name: Upload chromium frame evidence
+        if: ${{ failure() && hashFiles('target/frame-evidence/chromium/**/*.rgba') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-diff-chromium
+          path: target/frame-evidence/chromium/
+          if-no-files-found: error
+
+      - name: Upload firefox frame evidence
+        if: ${{ failure() && hashFiles('target/frame-evidence/firefox/**/*.rgba') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-diff-firefox
+          path: target/frame-evidence/firefox/
+          if-no-files-found: error
+
+      - name: Upload webkit frame evidence
+        if: ${{ failure() && hashFiles('target/frame-evidence/webkit/**/*.rgba') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-diff-webkit
+          path: target/frame-evidence/webkit/
+          if-no-files-found: error

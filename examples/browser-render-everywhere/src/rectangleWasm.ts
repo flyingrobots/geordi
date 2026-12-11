@@ -39,18 +39,22 @@ async function loadRaster(): Promise<RasterAbi> {
   throw new BrowserRectangleRasterError('Could not load the rectangle WebAssembly renderer.');
 }
 
-export async function renderRectangleWasm(scene: Uint8Array<ArrayBuffer>): Promise<HTMLCanvasElement> {
+export interface CanonicalFrameCanvas extends HTMLCanvasElement {
+  copyCanonicalRgba(): Uint8Array<ArrayBuffer>;
+}
+
+export async function renderRectangleWasm(scene: Uint8Array<ArrayBuffer>): Promise<CanonicalFrameCanvas> {
   return renderRaster([scene], (abi) => abi.render_ir(scene.byteLength), 'Rectangle');
 }
 
-export async function renderStrictTextWasm(fixture: string, evidence: string): Promise<HTMLCanvasElement> {
+export async function renderStrictTextWasm(fixture: string, evidence: string): Promise<CanonicalFrameCanvas> {
   const encoder = new TextEncoder();
   const first = encoder.encode(fixture);
   const second = encoder.encode(evidence);
   return renderRaster([first, second], (abi) => abi.render_strict_text(first.byteLength, second.byteLength), 'Strict text');
 }
 
-async function renderRaster(parts: readonly Uint8Array[], render: (abi: RasterAbi) => number, label: string): Promise<HTMLCanvasElement> {
+async function renderRaster(parts: readonly Uint8Array[], render: (abi: RasterAbi) => number, label: string): Promise<CanonicalFrameCanvas> {
   const abi = await loadRaster();
   const length = parts.reduce((size, part) => size + part.byteLength, 0);
   const allocation = abi.alloc_input(length);
