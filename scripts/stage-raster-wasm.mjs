@@ -1,7 +1,9 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+class RasterWasmSizeError extends Error {}
 
 const root = new URL('../', import.meta.url);
 // The initial pinned release measured 368,410 bytes. Allow up to 25 percent growth.
@@ -12,7 +14,7 @@ const destination = new URL('examples/browser-render-everywhere/public/geordi_ra
 export async function stageRasterWasm(source, output) {
   const bytes = await readFile(source);
   if (bytes.length > maxBytes) {
-    throw new Error(`Raster WASM module is ${bytes.length} bytes, above the ${maxBytes}-byte budget`);
+    throw new RasterWasmSizeError(`Raster WASM module is ${bytes.length} bytes, above the ${maxBytes}-byte budget`);
   }
   const directory = dirname(fileURLToPath(output));
   await mkdir(directory, { recursive: true });
@@ -26,7 +28,7 @@ export async function stageRasterWasm(source, output) {
   return bytes.length;
 }
 
-if (import.meta.main) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const size = await stageRasterWasm(input, destination);
-  console.log(`Staged raster WASM: ${size} of ${maxBytes} bytes`);
+  process.stdout.write(`Staged raster WASM: ${size} of ${maxBytes} bytes\n`);
 }
