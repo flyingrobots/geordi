@@ -5,66 +5,75 @@ use alloc::vec::Vec;
 
 const FRACTION_BITS: u32 = 30;
 
-struct Pattern<'a> {
-    entries: &'a [RasterCoord],
-    index: usize,
+struct Entry {
     on: bool,
-    remaining: u128,
-    has_dash: bool,
-    has_gap: bool,
+    length: u128,
 }
 
-impl<'a> Pattern<'a> {
-    fn new(entries: &'a [RasterCoord], phase: RasterCoord) -> Result<Self, StrokeError> {
-        let mut sum = 0_i128;
-        let mut has_dash = false;
-        let mut has_gap = false;
-        for (i, entry) in entries.iter().enumerate() {
-            let raw = entry.raw();
-            if raw < 0 {
-                return Err(StrokeError::InvalidDashPattern);
-            }
-            sum += i128::from(raw);
-            if raw > 0 {
-                has_dash |= i.is_multiple_of(2);
-                has_gap |= !i.is_multiple_of(2);
+struct Pattern {
+    entries: Vec<Entry>,
+    index: usize,
+    remaining: u128,
+}
+
+impl Pattern {
+    fn new(lengths: &[RasterCoord], phase: RasterCoord) -> Result<Self, StrokeError> {
+        let mut entries: Vec<Entry> = Vec::new();
+        let repeats = if lengths.len().is_multiple_of(2) {
+            1
+        } else {
+            2
+        };
+        let mut on = true;
+        let mut period = 0_i128;
+        for _ in 0..repeats {
+            for &length in lengths {
+                let raw =
+                    u32::try_from(length.raw()).map_err(|_| StrokeError::InvalidDashPattern)?;
+                if raw > 0 {
+                    period += i128::from(raw);
+                    let distance = u128::from(raw) << FRACTION_BITS;
+                    if let Some(last) = entries.last_mut().filter(|last| last.on == on) {
+                        last.length += distance;
+                    } else {
+                        entries.push(Entry {
+                            on,
+                            length: distance,
+                        });
+                    }
+                }
+                on = !on;
             }
         }
-        if sum == 0 {
+        if period == 0 {
             return Err(StrokeError::InvalidDashPattern);
         }
-        if !entries.len().is_multiple_of(2) {
-            sum *= 2;
-            has_dash = true;
-            has_gap = true;
+        let mut offset = i128::from(phase.raw()).rem_euclid(period).unsigned_abs() << FRACTION_BITS;
+        let mut index = 0;
+        while offset >= entries[index].length {
+            offset -= entries[index].length;
+            index += 1;
         }
-        let mut offset = i128::from(phase.raw()).rem_euclid(sum).unsigned_abs() << FRACTION_BITS;
-        let mut cursor = Self {
+        let remaining = entries[index].length - offset;
+        Ok(Self {
             entries,
-            index: 0,
-            on: true,
-            remaining: u128::from(entries[0].raw().unsigned_abs()) << FRACTION_BITS,
-            has_dash,
-            has_gap,
-        };
-        while offset >= cursor.remaining {
-            offset -= cursor.remaining;
-            cursor.advance();
-        }
-        cursor.remaining -= offset;
-        Ok(cursor)
+            index,
+            remaining,
+        })
     }
 
-    fn advance(&mut self) {
-        loop {
+    fn on(&self) -> bool {
+        self.entries[self.index].on
+    }
+
+    fn consume(&mut self, available: u128) -> u128 {
+        let step = self.remaining.min(available);
+        self.remaining -= step;
+        if self.remaining == 0 {
             self.index = (self.index + 1) % self.entries.len();
-            self.on = !self.on;
-            self.remaining =
-                u128::from(self.entries[self.index].raw().unsigned_abs()) << FRACTION_BITS;
-            if self.remaining > 0 {
-                return;
-            }
+            self.remaining = self.entries[self.index].length;
         }
+        step
     }
 }
 
@@ -98,13 +107,13 @@ impl Segment {
 
 fn dash_runs(
     points: &[Point],
-    mut pattern: Pattern<'_>,
+    mut pattern: Pattern,
     mut emit: impl FnMut(&[Point]) -> Result<(), StrokeError>,
 ) -> Result<(), StrokeError> {
-    if !pattern.has_dash {
+    if !pattern.entries.iter().any(|entry| entry.on) {
         return Ok(());
     }
-    if !pattern.has_gap {
+    if pattern.entries.iter().all(|entry| entry.on) {
         return emit(points);
     }
     let mut piece = Vec::new();
@@ -112,21 +121,17 @@ fn dash_runs(
         let length = segment.dash_length();
         let mut offset = 0;
         while offset < length {
-            let step = pattern.remaining.min(length - offset);
-            let was_on = pattern.on;
+            let was_on = pattern.on();
+            let step = pattern.consume(length - offset);
             if was_on && piece.is_empty() {
                 piece.push(segment.at_distance(offset, length)?);
             }
             offset += step;
-            pattern.remaining -= step;
-            if pattern.remaining == 0 {
-                pattern.advance();
-            }
             // Skip purely administrative boundaries between two painted entries:
             // quantizing there would introduce a kink inside a continuous dash.
-            if was_on && (offset == length || !pattern.on) {
+            if was_on && (offset == length || !pattern.on()) {
                 piece.push(segment.at_distance(offset, length)?);
-                if !pattern.on {
+                if !pattern.on() {
                     emit(&piece)?;
                     piece.clear();
                 }

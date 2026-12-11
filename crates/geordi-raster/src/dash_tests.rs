@@ -96,7 +96,10 @@ fn dash_spans_corner_with_bevel_and_carries_remaining_phase() -> Result<(), &'st
     .map_err(|_| "stroke")?;
     let solid = stroke_polyline(&points(&line), RasterCoord(128), Cap::Square, Join::Bevel)
         .map_err(|_| "solid")?;
-    assert_eq!(mask(&path, 6, 7), mask(&solid, 6, 7));
+    assert_eq!(
+        mask(&path, 6, 7).map_err(|_| "fill dashed")?,
+        mask(&solid, 6, 7).map_err(|_| "fill solid")?
+    );
     Ok(())
 }
 
@@ -191,6 +194,61 @@ fn seeded_patterns_conserve_exact_painted_distance_over_many_turns() -> Result<(
             }
         }
         assert_eq!(actual, oracle);
+    }
+    Ok(())
+}
+
+#[test]
+fn oblique_multiturn_cursor_agrees_with_independent_unit_oracle() -> Result<(), StrokeError> {
+    for phase in -13..=13 {
+        let raw = [3, 9, 4, 1];
+        let mut pattern = Pattern::new(&entries(&raw), RasterCoord(phase))?;
+        let mut distance = 0_i32;
+        let mut painted = 0_u128;
+        let mut position = (0, 0);
+        // Both directions are oblique Pythagorean triples. The exact total
+        // arclength is known independently of Segment's isqrt implementation.
+        for i in 1..=60 {
+            let (dx, dy, len) = if i % 2 == 0 { (3, 4, 5) } else { (-5, 12, 13) };
+            let step = i % 7 + 1;
+            let end = (position.0 + dx * step, position.1 + dy * step);
+            let segment = Segment::new(
+                (RasterCoord(position.0), RasterCoord(position.1)),
+                (RasterCoord(end.0), RasterCoord(end.1)),
+            );
+            let mut remaining = segment.dash_length();
+            assert_eq!(
+                remaining,
+                u128::from((len * step).unsigned_abs()) << FRACTION_BITS
+            );
+            while remaining > 0 {
+                let on = pattern.on();
+                let advanced = pattern.consume(remaining);
+                if on {
+                    painted += advanced;
+                }
+                remaining -= advanced;
+            }
+            distance += len * step;
+            position = end;
+        }
+        let oracle = (0..distance)
+            .filter(|unit| matches!((unit+phase).rem_euclid(17),0..=2|12..=15))
+            .count();
+        assert_eq!(painted, (oracle as u128) << FRACTION_BITS);
+    }
+    Ok(())
+}
+
+#[test]
+fn nearest_grid_endpoints_can_change_the_sum_of_oblique_lengths() -> Result<(), StrokeError> {
+    let pieces = runs(&[(0, 0), (60, 80)], &[1, 4], 0)?;
+    assert_eq!(pieces.len(), 20);
+    // The cursor advances exactly one raw unit in each dash. Its independently
+    // rounded endpoints differ by (1,1), whose Euclidean length is sqrt(2).
+    for piece in pieces {
+        assert_eq!(piece.len(), 2);
+        assert_eq!((piece[1].0 - piece[0].0, piece[1].1 - piece[0].1), (1, 1));
     }
     Ok(())
 }
