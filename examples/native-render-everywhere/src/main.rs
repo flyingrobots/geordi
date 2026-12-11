@@ -250,24 +250,20 @@ impl NativeArgs {
                     strict_text_evidence_path: None,
                 })
             }
-            [flag, fixture_dir] if flag == OsStr::new("--check") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_dir),
-                frame_index: 0,
-                mode: NativeMode::Check,
-                strict_text_evidence_path: None,
-            }),
-            [flag, fixture_dir] if flag == OsStr::new("--frame-hash") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_dir),
-                frame_index: 0,
-                mode: NativeMode::FrameHash,
-                strict_text_evidence_path: None,
-            }),
-            [flag, fixture_dir] if flag == OsStr::new("--smoke") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_dir),
-                frame_index: 0,
-                mode: NativeMode::Smoke,
-                strict_text_evidence_path: None,
-            }),
+            [flag, fixture_dir] => {
+                let mode = match flag.to_str() {
+                    Some("--check") => NativeMode::Check,
+                    Some("--frame-hash") => NativeMode::FrameHash,
+                    Some("--smoke") => NativeMode::Smoke,
+                    _ => return Err(NativeArgsError),
+                };
+                Ok(Self {
+                    fixture_dir: PathBuf::from(fixture_dir),
+                    frame_index: 0,
+                    mode,
+                    strict_text_evidence_path: None,
+                })
+            }
             [fixture_dir] if is_flag_like(fixture_dir) => Err(NativeArgsError),
             [fixture_dir] => Ok(Self {
                 fixture_dir: PathBuf::from(fixture_dir),
