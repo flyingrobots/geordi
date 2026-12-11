@@ -64,7 +64,7 @@ impl ManifestCoordinate {
     /// using software integer arithmetic. The ordering places negative zero immediately below positive zero.
     #[must_use]
     pub fn from_decimal(text: &str) -> Option<Self> {
-        decimal::decimal_parts(decimal::sign(text).1)?;
+        decimal_parts(sign(text).1)?;
         Self::from_validated_decimal(text)
     }
 
@@ -501,6 +501,28 @@ fn parse_positive_count(value: Option<&str>, line_number: usize) -> Result<usize
     } else {
         Ok(parsed)
     }
+}
+
+/// Split the decimal significand and optional signed exponent after checking their grammar.
+fn decimal_parts(unsigned: &str) -> Option<(&str, &str)> {
+    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
+    let (_, exponent_digits) = sign(exponent);
+    if exponent_digits.is_empty() || !exponent_digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let mut digits = whole.bytes().chain(fraction.bytes());
+    if (whole.is_empty() && fraction.is_empty()) || !digits.all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((mantissa, exponent))
+}
+
+fn sign(text: &str) -> (bool, &str) {
+    text.strip_prefix('-').map_or_else(
+        || (false, text.strip_prefix('+').unwrap_or(text)),
+        |rest| (true, rest),
+    )
 }
 
 fn parse_position(value: Option<&str>, line_number: usize) -> Result<FixedQ32_32, PlyVertexError> {

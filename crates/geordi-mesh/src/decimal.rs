@@ -1,21 +1,7 @@
 //! Exact decimal conversion for authored mesh coordinates.
 
+use super::{decimal_parts, sign};
 use bunny_num::FixedQ32_32;
-
-/// Split the decimal significand and optional signed exponent after checking their grammar.
-pub(super) fn decimal_parts(unsigned: &str) -> Option<(&str, &str)> {
-    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
-    let (_, exponent_digits) = sign(exponent);
-    if exponent_digits.is_empty() || !exponent_digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let mut digits = whole.bytes().chain(fraction.bytes());
-    if (whole.is_empty() && fraction.is_empty()) || !digits.all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    Some((mantissa, exponent))
-}
 
 /// Parse a signed decimal with an optional decimal point and base-ten exponent.
 ///
@@ -69,13 +55,6 @@ pub fn parse_coordinate(text: &str) -> Option<FixedQ32_32> {
     i64::try_from(if negative { -magnitude } else { magnitude })
         .ok()
         .map(FixedQ32_32::from_raw)
-}
-
-pub(super) fn sign(text: &str) -> (bool, &str) {
-    text.strip_prefix('-').map_or_else(
-        || (false, text.strip_prefix('+').unwrap_or(text)),
-        |rest| (true, rest),
-    )
 }
 
 #[cfg(test)]
