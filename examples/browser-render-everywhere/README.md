@@ -61,8 +61,9 @@ pixels.
 
 The rectangle demo streams the standalone raster WebAssembly module. The renderer receives the
 fixture's original IR bytes. Its returned straight RGBA8 bytes feed both the canonical frame hash
-and the canvas `putImageData` call. Chromium checks the displayed canvas against the fixture probes
-and its `data-frame-hash` against the shared manifest. A module-loading failure appears on the page.
+and the canvas `putImageData` call. Chromium, Firefox and WebKit compare `data-frame-hash`
+with the shared manifest. Chromium also checks the displayed canvas against the fixture probes and
+verifies the user-visible module-loading failure.
 
 ## Commands
 
@@ -78,9 +79,12 @@ Run unit tests:
 pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test
 ```
 
-Run the Playwright browser gate:
+Install the Playwright engines for the workspace, then run the browser gate. The Chromium project
+runs the full suite. Firefox and WebKit select the tagged `@frame-hash` test. CI runs all three
+on Linux. The WebKit project allows 60 seconds for its test.
 
 ```bash
+pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install chromium firefox webkit
 pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browser
 ```
 
