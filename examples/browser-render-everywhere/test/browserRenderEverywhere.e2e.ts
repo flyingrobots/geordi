@@ -530,7 +530,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(bunnyReport).toBeHidden();
   await expect(bunnyReport).toContainText('browser-canvas-wireframe-mesh');
   await expect(bunnyReport).toContainText('transformProfile=geordi-fixed-rate-rotation/1');
-  const axis = /normalizedAxis=([^ ]+)/u.exec(await bunnyReport.innerText())?.[1]?.split(',').map(Number);
+  const axis = /normalizedAxis=([^ ]+)/u.exec((await bunnyReport.textContent()) ?? '')?.[1]?.split(',').map(Number);
   // Bunny uses the engine's binary64 normalization, which can differ by a last bit.
   expect(axis).toEqual([
     expect.closeTo(0.4866642633922876, 15),
