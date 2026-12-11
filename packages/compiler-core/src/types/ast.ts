@@ -20,7 +20,7 @@ export interface Scene extends JsonObject {
   background?: string;
 }
 
-export type NodeKind = 'Rect' | 'Text' | 'Image' | 'Group' | 'Line' | 'Ellipse' | 'Path';
+export type { NodeKind } from './nodeKinds.js';
 
 export type SourceRef = SourceLocation;
 

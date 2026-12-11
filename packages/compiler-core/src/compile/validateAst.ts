@@ -1,17 +1,10 @@
 import type { CanonicalSceneAst, NodeKind } from '../types/ast.js';
+import { NODE_KINDS } from '../types/nodeKinds.js';
 import type { CompileOptions } from '../types/compiler.js';
 import type { Diagnostic } from '../types/diagnostics.js';
 import { GeordiErrorCode } from '../errors/codes.js';
 
-const VALID_NODE_KINDS = new Set<string>([
-  'Rect',
-  'Text',
-  'Image',
-  'Group',
-  'Line',
-  'Ellipse',
-  'Path',
-] satisfies NodeKind[]);
+const VALID_NODE_KINDS = new Set<string>(NODE_KINDS);
 
 const REQUIRED_PROPS: Partial<Record<NodeKind, string[]>> = {
   Rect: ['width', 'height'],
