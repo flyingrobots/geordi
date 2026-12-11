@@ -39,8 +39,9 @@ display scale factor, present mode and visible grid extent in physical pixels. S
 
 The first receipt records a presentation submission that returned without a scoped GPU error. The host requests one follow-up redraw so the next acquisition can detect a lost or outdated surface. Desktop composition is outside the receipt boundary.
 
-The window can resize. Resize events configure the surface at the supplied physical size
-and submit a frame in the same event handler. A scale change schedules a redraw. A paired native resize supplies the new physical size.
+The window can resize. For a supported physical size, the resize handler configures the
+surface and immediately attempts presentation. A timeout, lost or outdated surface schedules
+a retry. Only a successful submission emits a receipt. A scale change schedules a redraw. A paired native resize supplies the new physical size.
 If the size stays unchanged, the scheduled redraw reads the committed inner size and applies
 the new scale factor.
 The cell width and height remain the glyph pack's physical pixel dimensions at every
