@@ -6,7 +6,6 @@ export default defineConfig({
   timeout: 30_000,
   use: {
     baseURL: 'http://127.0.0.1:4173',
-    channel: 'chrome',
     viewport: {
       height: 900,
       width: 1280,
@@ -20,10 +19,21 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'chrome',
+      name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
       },
+    },
+    {
+      name: 'firefox',
+      grep: /@frame-hash\b/u,
+      use: { ...devices['Desktop Firefox'] },
+    },
+    {
+      name: 'webkit',
+      grep: /@frame-hash\b/u,
+      timeout: 60_000,
+      use: { ...devices['Desktop Safari'] },
     },
   ],
 });
