@@ -21,6 +21,7 @@ reacquire `memory.buffer` after calls that may grow memory.
 | `alloc_input` | byte capacity | Status. Replaces input with zeroed bytes, or clears it on error. |
 | `input_ptr` | none | Writable offset for the current capacity, or 0 for an empty buffer. |
 | `render_ir` | initialized prefix length in bytes | Status. Reads that prefix and publishes a frame only on success. |
+| `render_strict_text` | fixture byte length, evidence byte length | Render the two adjacent UTF-8 JSON documents from the input buffer, using the native strict-text outline renderer and the same output limits. A refusal clears the frame. |
 | `frame_width` | none | Width in pixels, or 0 without a frame. |
 | `frame_height` | none | Height in pixels, or 0 without a frame. |
 | `frame_bytes` | none | Read-only offset for straight RGBA8, row-major and top row first, or 0 without a frame. |
