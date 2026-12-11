@@ -46,8 +46,10 @@ jobs:
           cargo clippy -p geordi-raster --all-targets -- -D warnings
           cargo clippy -p geordi-raster --target wasm32-unknown-unknown -- -D warnings
           node --test scripts/check-no-float.test.mjs scripts/check-frame-hashes.test.mjs
-          cargo run --quiet --locked -p geordi-renderer --example strict_text_frame_hashes | node scripts/check-frame-hashes.mjs
-          cargo test -p geordi-raster
+          cargo run --quiet --locked -p native-render-everywhere -- --frame-hash fixtures/render-everywhere/hello-panel > "$RUNNER_TEMP/frame-hashes"
+          cargo run --quiet --locked -p geordi-renderer --example strict_text_frame_hashes >> "$RUNNER_TEMP/frame-hashes"
+          node scripts/check-frame-hashes.mjs < "$RUNNER_TEMP/frame-hashes"
+          cargo test --locked -p geordi-raster -p geordi-renderer
           cargo build -p geordi-raster --target wasm32-unknown-unknown
 
       # Compares every public contract of this commit with its base: the merge base with the pull

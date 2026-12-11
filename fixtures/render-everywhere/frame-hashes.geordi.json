@@ -1,6 +1,13 @@
 [
   "geordi-frame-hash-manifest/1",
   {
+    "id": "render-everywhere:hello-panel",
+    "profile": "geordi-raster-integer/1",
+    "width": 640,
+    "height": 360,
+    "hash": "sha256:3689ceb460730f9b42472602711c532a7761f8ec356824b18fe11831c5802ab7"
+  },
+  {
     "id": "render-everywhere:strict-text:geordi",
     "profile": "geordi-raster-integer/1",
     "width": 192,
