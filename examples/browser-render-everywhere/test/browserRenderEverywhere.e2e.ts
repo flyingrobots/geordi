@@ -18,6 +18,7 @@ import { compileGpvueSource } from '@flyingrobots/geordi-gpvue';
 declare global {
   interface Window {
     __geordiTextApiCalls?: string[];
+    __geordiUploads: WeakMap<HTMLCanvasElement, ImageData>;
   }
 }
 
@@ -59,7 +60,7 @@ interface CanvasSnapshot {
 
 interface CanvasFailure {
   readonly canvasCount: number;
-  readonly reason: 'canvas-count' | 'context-unavailable' | 'frame-unavailable';
+  readonly reason: 'canvas-count' | 'context-unavailable' | 'frame-unavailable' | 'upload-mismatch';
 }
 
 type CanvasEvaluation = CanvasFailure | CanvasSnapshot;
@@ -85,7 +86,7 @@ interface StrictTextCanvasSnapshot {
 
 interface StrictTextCanvasFailure {
   readonly canvasCount: number;
-  readonly reason: 'blank' | 'canvas-count' | 'context-unavailable' | 'frame-unavailable' | 'text-api-call';
+  readonly reason: 'blank' | 'canvas-count' | 'context-unavailable' | 'frame-unavailable' | 'upload-mismatch' | 'text-api-call';
   readonly textApiCalls: readonly string[];
 }
 
@@ -424,6 +425,13 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     window.__geordiTextApiCalls = textApiCalls;
 
     const canvasPrototype = CanvasRenderingContext2D.prototype;
+    const uploads = new WeakMap<HTMLCanvasElement, ImageData>();
+    window.__geordiUploads = uploads;
+    const originalUpload = canvasPrototype.putImageData;
+    canvasPrototype.putImageData = function (image: ImageData, x: number, y: number, ...dirty: number[]) {
+      Reflect.apply(originalUpload, this, [image, x, y, ...dirty]);
+      if (x === 0 && y === 0 && dirty.length === 0) uploads.set(this.canvas, image);
+    };
     canvasPrototype.fillText = function fillTextSpy(
       this: CanvasRenderingContext2D,
       _text: string,
@@ -521,9 +529,13 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(bunnyReport).toBeHidden();
   await expect(bunnyReport).toContainText('browser-canvas-wireframe-mesh');
   await expect(bunnyReport).toContainText('transformProfile=geordi-fixed-rate-rotation/1');
-  await expect(bunnyReport).toContainText(
-    'normalizedAxis=0.4866642633922876,0.8111071056538126,0.32444284226152503',
-  );
+  const axis = /normalizedAxis=([^ ]+)/u.exec(await bunnyReport.innerText())?.[1]?.split(',').map(Number);
+  // Bunny uses the engine's binary64 normalization, which can differ by a last bit.
+  expect(axis).toEqual([
+    expect.closeTo(0.4866642633922876, 15),
+    expect.closeTo(0.8111071056538126, 15),
+    expect.closeTo(0.32444284226152503, 15),
+  ]);
   await expect(bunnyReport).toContainText('vertices=1889');
   await expect(bunnyReport).toContainText('faces=3851');
   await expect(bunnyReport).toContainText(
@@ -615,6 +627,11 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     }
 
     const pixels = canvas.copyCanonicalRgba();
+    const uploaded = window.__geordiUploads.get(canvas);
+    if (uploaded?.width !== canvas.width || uploaded.height !== canvas.height ||
+        pixels.length !== uploaded.data.length || !pixels.every((value, i) => value === uploaded.data[i])) {
+      return { canvasCount: canvases.length, reason: 'upload-mismatch', textApiCalls: window.__geordiTextApiCalls ?? [] };
+    }
     const samples = probes.map((probe): PixelSample => {
       const offset = (probe.y * canvas.width + probe.x) * 4;
       const data = pixels.subarray(offset, offset + 4);
@@ -698,6 +715,11 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     }
 
     const pixels = canvas.copyCanonicalRgba();
+    const uploaded = window.__geordiUploads.get(canvas);
+    if (uploaded?.width !== canvas.width || uploaded.height !== canvas.height ||
+        pixels.length !== uploaded.data.length || !pixels.every((value, i) => value === uploaded.data[i])) {
+      return { canvasCount: canvases.length, reason: 'upload-mismatch', textApiCalls: window.__geordiTextApiCalls ?? [] };
+    }
     const probeSamples = probes.map((probe): StrictTextProbeSample => {
       const offset = (probe.y * canvas.width + probe.x) * 4;
       const data = pixels.subarray(offset, offset + 4);
