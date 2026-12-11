@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { parseJson, stringifyJson } from '../../scripts/lib/contract-gate/json.mjs';
 
 const root = new URL('../../', import.meta.url);
 const load = (name) => readFile(new URL(name, root));
 const hello = await load('fixtures/render-everywhere/hello-panel/scene.geordi.json');
-const manifest = JSON.parse(await load('fixtures/render-everywhere/frame-hashes.geordi.json'));
-const fixture = JSON.parse(await load('fixtures/render-everywhere/hello-panel/fixture.json'));
+const manifest = parseJson(await load('fixtures/render-everywhere/frame-hashes.geordi.json'));
+const fixture = parseJson(await load('fixtures/render-everywhere/hello-panel/fixture.json'));
 const composite = await load('fixtures/render-everywhere/composite/scene.geordi.json');
 const wasm = await WebAssembly.compile(await load('target/wasm32-unknown-unknown/release/geordi_raster_wasm.wasm'));
 
@@ -36,6 +37,13 @@ test('standalone release module renders the manifest golden and returns typed fa
     const at = (y * fixture.canvas.width + x) * 4;
     assert.deepEqual(Array.from(frame.subarray(at, at + 4)), rgba);
   }
+  const wide = parseJson(hello);
+  wide.nodes[0].props.width = 2 ** 32;
+  wide.nodes[0].props.height = 2 ** 32;
+  assert.equal(upload(new TextEncoder().encode(stringifyJson(wide))), 0);
+  const clippedHash = new TextDecoder().decode(new Uint8Array(api.memory.buffer, api.frame_hash(), api.frame_hash_len()));
+  assert.equal(clippedHash, hash);
+  assert.equal(upload(hello), 0);
   assert.equal(api.render_ir(hello.length + 1), 2);
   noFrame();
   assert.equal(api.render_ir(hello.length), 0);
@@ -46,13 +54,14 @@ test('standalone release module renders the manifest golden and returns typed fa
   assert.equal(upload(new Uint8Array()), 3);
   for (const [change, status] of [
     [(ir) => { ir.scene.width = -1; }, 4],
+    [(ir) => { ir.scene.width = -3000; ir.scene.height = -3000; }, 4],
     [(ir) => { ir.requires.push('shape.image'); }, 5],
     [(ir) => { ir.scene.width = 4_194_305; }, 6],
     [(ir) => { ir.scene.width = 1.5; }, 8],
   ]) {
-    const ir = JSON.parse(hello);
+    const ir = parseJson(hello);
     change(ir);
-    assert.equal(upload(new TextEncoder().encode(JSON.stringify(ir))), status);
+    assert.equal(upload(new TextEncoder().encode(stringifyJson(ir))), status);
     noFrame();
   }
   assert.equal(upload(composite), 7);

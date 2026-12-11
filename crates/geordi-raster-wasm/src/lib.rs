@@ -56,7 +56,10 @@ thread_local! {
 fn render(bytes: &[u8]) -> Result<Frame, Status> {
     let json = str::from_utf8(bytes).map_err(|_| Status::InvalidInput)?;
     let ir = parse_geordi_ir(json).map_err(|_| Status::InvalidInput)?;
-    if ir.scene.width * ir.scene.height > PIXEL_LIMIT {
+    if ir.scene.width.is_sign_positive()
+        && ir.scene.height.is_sign_positive()
+        && ir.scene.width * ir.scene.height > PIXEL_LIMIT
+    {
         return Err(Status::FrameLimit);
     }
     let image = render_geordi_to_image(&ir).map_err(|error| {

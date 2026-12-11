@@ -42,6 +42,19 @@ fn hello_panel_matches_manifest_and_invalidates_on_failure() -> Result<(), Box<d
         assert_eq!(Some(f.hash.as_str()), golden["hash"].as_str());
         Ok(())
     })?;
+    let mut wide: Value = serde_json::from_slice(HELLO)?;
+    wide["nodes"][0]["props"]["width"] = Value::from(1_u64 << 32);
+    wide["nodes"][0]["props"]["height"] = Value::from(1_u64 << 32);
+    let bytes = serde_json::to_vec(&wide)?;
+    upload(&bytes);
+    assert_eq!(render_ir(bytes.len()), Status::Ok);
+    STATE.with_borrow(|state| {
+        assert_eq!(
+            state.frame.as_ref().map(|f| f.hash.as_str()),
+            golden["hash"].as_str()
+        );
+    });
+    upload(HELLO);
     assert_eq!(render_ir(HELLO.len() + 1), Status::InputBounds);
     assert_empty_frame();
     assert_eq!(render_ir(HELLO.len()), Status::Ok);
