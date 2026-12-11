@@ -16,7 +16,7 @@ the first command, clearing the display environment for its child process.
 | Invalid inputs retain the proof code before display access | `wide_cells_are_refused_before_opening_the_display` and process test `bad_input_precedes_display_access`; the remaining [proof intake tests](./bijou-gpu-native-wgpu-test-plan.md#intake) exercise the shared validator |
 | Headless Linux refuses and exits 1 with empty stdout | `no_display_is_a_typed_refusal` |
 | Lost and outdated surfaces take the correct recovery path once | `loss_recreates_once_and_outdated_keeps_the_surface` |
-| A rejected configuration preserves the original surface and reports the renderer-fault code | `recovery_rejects_an_unconfigurable_surface` |
+| A rejected configuration reports a renderer fault. An outdated surface stays in its slot. A lost surface is released before recreation and the slot stays empty if recovery fails | `recovery_rejects_an_unconfigurable_surface` and `lost_surface_is_released_before_recreation` |
 | Canonical frame matches the 67 × 117 paint golden | `paint_golden_and_display_bytes_match_on_unorm_and_srgb` (adapter) |
 | Display transfer retains every color and fills the extra row and column with the background | Same adapter test, on RGBA and BGRA targets with both UNORM and sRGB encoding |
 | A native window presents and exits 0 on close | Run the [fixture command](./bijou-gpu-native-window.md), check its two hashes, then press the native close control and inspect the exit status |
