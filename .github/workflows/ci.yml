@@ -45,9 +45,9 @@ jobs:
           node scripts/check-raster-mir.mjs
           cargo clippy -p geordi-raster --all-targets -- -D warnings
           cargo clippy -p geordi-raster --target wasm32-unknown-unknown -- -D warnings
-          node --test scripts/check-no-float.test.mjs scripts/check-frame-hashes.test.mjs
-          cargo run --quiet --locked -p native-render-everywhere -- --frame-hash fixtures/render-everywhere/hello-panel > "$RUNNER_TEMP/frame-hashes"
-          cargo run --quiet --locked -p geordi-renderer --example strict_text_frame_hashes >> "$RUNNER_TEMP/frame-hashes"
+          node --test scripts/check-no-float.test.mjs scripts/check-frame-hashes.test.mjs scripts/native-frame-hashes.test.mjs
+          cargo build --locked -p native-render-everywhere
+          node scripts/native-frame-hashes.mjs > "$RUNNER_TEMP/frame-hashes"
           node scripts/check-frame-hashes.mjs < "$RUNNER_TEMP/frame-hashes"
           cargo test --locked -p geordi-raster -p geordi-renderer
           cargo build -p geordi-raster --target wasm32-unknown-unknown
