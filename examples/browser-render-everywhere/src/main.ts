@@ -136,7 +136,13 @@ function startBunnyLiveRotation(
   void globalThis.requestAnimationFrame(tick);
 }
 
-void startBrowserHarness().catch((error: Error) => {
-  mountBrowserHarnessFailure(document.querySelector<HTMLElement>('#app'),
-    error instanceof BrowserRectangleRasterError ? error.message : 'Render failed');
-});
+async function mountHarness(): Promise<void> {
+  try {
+    await startBrowserHarness();
+  } catch (error) {
+    mountBrowserHarnessFailure(document.querySelector<HTMLElement>('#app'),
+      error instanceof BrowserRectangleRasterError ? error.message : 'Render failed');
+  }
+}
+
+void mountHarness();

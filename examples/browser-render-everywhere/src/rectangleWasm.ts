@@ -19,14 +19,15 @@ export class BrowserRectangleRasterError extends Error {
 }
 
 function hasRasterAbi(exports: WebAssembly.Exports): exports is WebAssembly.Exports & RasterAbi {
-  return exports.memory instanceof WebAssembly.Memory &&
+  const { memory } = exports;
+  return memory instanceof WebAssembly.Memory &&
     ['alloc_input', 'input_ptr', 'render_ir', 'frame_width', 'frame_height', 'frame_bytes', 'frame_bytes_len']
       .every((name) => typeof exports[name] === 'function');
 }
 
 async function loadRaster(): Promise<RasterAbi> {
   try {
-    const response = await fetch(import.meta.env.BASE_URL + 'geordi_raster_wasm.wasm');
+    const response = await fetch(new URL('geordi_raster_wasm.wasm', document.baseURI));
     if (response.ok) {
       const { instance } = await WebAssembly.instantiateStreaming(response);
       if (hasRasterAbi(instance.exports)) return instance.exports;
@@ -58,6 +59,6 @@ export async function renderRectangleWasm(scene: Uint8Array<ArrayBuffer>): Promi
   const context = canvas.getContext('2d');
   if (context === null) throw new BrowserRectangleRasterError('Rectangle canvas is unavailable.');
   context.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
-  canvas.dataset.frameHash = hash;
+  canvas.setAttribute('data-frame-hash', hash);
   return canvas;
 }
