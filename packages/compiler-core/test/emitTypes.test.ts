@@ -96,6 +96,22 @@ describe('toTypeIdentifier', () => {
     expect(toTypeIdentifier('', { ...DEFAULT_OPTS, emptyFallback: 'Empty' })).toBe('Empty');
   });
 
+  it.each(['', '   ', '9Name', 'bad-name', 'Name\n', 'class', 'implements', 'package', '\u0558Name'])(
+    'uses Anonymous for the invalid configured fallback %j',
+    (emptyFallback) => {
+      const options = { ...DEFAULT_OPTS, emptyFallback };
+      expect(toTypeIdentifier('---', options)).toBe('Anonymous');
+      expect(toTypeIdentifier('normal-name', options)).toBe('NormalName');
+    },
+  );
+
+  it.each(['lowerCase', '$scene_2', 'Δelta', 'a\u200cb'])(
+    'preserves the configured fallback %j verbatim',
+    (emptyFallback) => {
+      expect(toTypeIdentifier('---', { ...DEFAULT_OPTS, emptyFallback })).toBe(emptyFallback);
+    },
+  );
+
   it('string of only separators → emptyFallback', () => {
     expect(toTypeIdentifier('---')).toBe(DEFAULT_OPTS.emptyFallback);
   });
