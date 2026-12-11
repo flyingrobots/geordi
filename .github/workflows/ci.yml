@@ -69,7 +69,7 @@ jobs:
         run: node scripts/contract-gate.mjs --base-ref "$CONTRACT_GATE_BASE_REF"
 
       - name: Install Playwright browsers
-        run: pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install --with-deps chromium
+        run: pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install --with-deps chromium firefox webkit
 
       - name: Lint
         run: pnpm lint

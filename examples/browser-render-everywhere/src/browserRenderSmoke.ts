@@ -7,6 +7,8 @@ import {
   type JsonValue,
 } from '@flyingrobots/geordi-core';
 import {
+  assertRenderFixtureStrictTextEvidenceCoverage,
+  assertRenderFixtureStrictTextEvidenceLineBoxes,
   assertRenderFixtureStrictTextFontReferences,
   assertRenderFixtureArtifact,
   parseRenderFixtureFontPackManifest,
@@ -26,9 +28,9 @@ import {
   type RenderFixtureStrictTextFixtureManifest,
   type RenderFixtureStrictTextFixtureManifestIssue,
 } from '@flyingrobots/geordi-render-fixture';
-import { renderRectangleWasm } from './rectangleWasm.js';
+import { renderRectangleWasm, renderStrictTextWasm } from './rectangleWasm.js';
 import {
-  renderStrictTextOutlineGlyphsToCanvas,
+  strictTextOutlineReport,
   type BrowserStrictTextOutlineRenderResult,
 } from './strictTextRender.js';
 
@@ -86,6 +88,7 @@ export interface BrowserStrictTextRenderFixtureResult extends BrowserStrictTextO
 }
 
 export interface BrowserStrictTextRenderFixtureOptions {
+  readonly render?: typeof renderStrictTextWasm;
   readonly assets: BrowserStrictTextRenderFixtureAssets;
   readonly fetchText: BrowserHarnessFetchText;
   readonly jsonPort?: JsonPort;
@@ -357,18 +360,21 @@ export async function renderBrowserStrictTextFixture(
 
   try {
     const evidence = parseRenderFixtureStrictTextOutlineEvidencePack(evidenceSource, jsonPort);
-    const result = renderStrictTextOutlineGlyphsToCanvas(fixture, evidence);
+    assertRenderFixtureStrictTextEvidenceCoverage({ evidence, fixture });
+    assertRenderFixtureStrictTextEvidenceLineBoxes({ evidence, fixture });
+    const canvas = await (options.render ?? renderStrictTextWasm)(fixtureSource, evidenceSource);
+    canvas.setAttribute('data-geordi-strict-text-canvas', 'true');
+    const report = strictTextOutlineReport(fixture, evidence, 'browser-wasm-outline-glyphs');
     const metadata = await createStrictTextMetadataReport({
       evidenceSource,
       fixtureSource,
       fontPackSource,
       jsonPort,
-      renderReport: result.report,
+      renderReport: report,
     });
 
     return {
-      ...result,
-      metadata,
+      canvas, evidence, fixture, report, metadata,
     };
   } catch (error) {
     if (

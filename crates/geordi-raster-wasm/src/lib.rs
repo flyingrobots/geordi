@@ -6,14 +6,18 @@
     target_arch = "wasm32",
     expect(unsafe_code, reason = "publish unique WebAssembly ABI symbols")
 )]
-use geordi_ir::{GeordiIrValidationError, parse_geordi_ir};
+use geordi_ir::{
+    GeordiIrValidationError, parse_geordi_ir, parse_geordi_strict_text_fixture_manifest,
+    parse_geordi_strict_text_outline_evidence_pack,
+};
 use geordi_renderer::{
     GeordiRuntimeUnsupportedProfileError, RenderedImage, render_geordi_to_image,
+    render_strict_text_outline_glyphs_to_image, strict_text_canvas_dimensions,
 };
 use std::{cell::RefCell, error::Error};
 
 const INPUT_LIMIT: usize = 4 * 1024 * 1024;
-const PIXEL_LIMIT: f64 = 4_194_304.0;
+const PIXEL_LIMIT: u32 = 4_194_304;
 
 /// Stable ABI result codes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,7 +62,7 @@ fn render(bytes: &[u8]) -> Result<Frame, Status> {
     let ir = parse_geordi_ir(json).map_err(|_| Status::InvalidInput)?;
     if ir.scene.width.is_sign_positive()
         && ir.scene.height.is_sign_positive()
-        && ir.scene.width * ir.scene.height > PIXEL_LIMIT
+        && ir.scene.width * ir.scene.height > f64::from(PIXEL_LIMIT)
     {
         return Err(Status::FrameLimit);
     }
@@ -74,6 +78,10 @@ fn render(bytes: &[u8]) -> Result<Frame, Status> {
             Status::RenderError
         }
     })?;
+    finish(image)
+}
+
+fn finish(image: RenderedImage) -> Result<Frame, Status> {
     let hash = image.frame_hash().map_err(|_| Status::RenderError)?;
     Ok(Frame { image, hash })
 }
@@ -110,12 +118,45 @@ pub extern "C" fn input_ptr() -> *mut u8 {
 #[must_use]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn render_ir(len: usize) -> Status {
+    replace_frame(|buffer| render(buffer.get(..len).ok_or(Status::InputBounds)?))
+}
+
+/// Renders consecutive fixture and outline-evidence JSON byte slices from the input buffer.
+/// Invalidates any previous frame on refusal.
+#[must_use]
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn render_strict_text(fixture_len: usize, evidence_len: usize) -> Status {
+    replace_frame(|buffer| {
+        let (fixture, rest) = buffer
+            .split_at_checked(fixture_len)
+            .ok_or(Status::InputBounds)?;
+        let evidence = rest.get(..evidence_len).ok_or(Status::InputBounds)?;
+        let fixture = parse_geordi_strict_text_fixture_manifest(
+            str::from_utf8(fixture).map_err(|_| Status::InvalidInput)?,
+        )
+        .map_err(|_| Status::InvalidInput)?;
+        let evidence = parse_geordi_strict_text_outline_evidence_pack(
+            str::from_utf8(evidence).map_err(|_| Status::InvalidInput)?,
+        )
+        .map_err(|_| Status::InvalidInput)?;
+        let (width, height) =
+            strict_text_canvas_dimensions(&fixture).map_err(|_| Status::FrameLimit)?;
+        if width
+            .checked_mul(height)
+            .is_none_or(|n| n > PIXEL_LIMIT as usize)
+        {
+            return Err(Status::FrameLimit);
+        }
+        let result = render_strict_text_outline_glyphs_to_image(&fixture, &evidence)
+            .map_err(|_| Status::RenderError)?;
+        finish(result.image)
+    })
+}
+
+fn replace_frame(run: impl FnOnce(&[u8]) -> Result<Frame, Status>) -> Status {
     STATE.with_borrow_mut(|state| {
         state.frame = None;
-        let Some(bytes) = state.input.get(..len) else {
-            return Status::InputBounds;
-        };
-        match render(bytes) {
+        match run(&state.input) {
             Ok(frame) => {
                 state.frame = Some(frame);
                 Status::Ok
