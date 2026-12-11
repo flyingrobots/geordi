@@ -131,7 +131,22 @@ fn validates_pattern_and_skips_zero_entries_without_losing_parity() -> Result<()
         runs(&oblique, &[2, 0, 3, 2], 0)?,
         runs(&oblique, &[5, 2], 0)?
     );
+    assert_eq!(
+        runs(&oblique, &[2, 3, 4, 0], 0)?,
+        runs(&oblique, &[6, 3], 4)?
+    );
     Ok(())
+}
+
+#[test]
+fn irrational_segment_length_rounds_up_to_nearest_cursor_unit() {
+    let line = points(&[(0, 0), (1, 1)]);
+    assert_eq!(
+        segments(&line)
+            .map(Segment::dash_length)
+            .collect::<Vec<_>>(),
+        [1_518_500_250]
+    );
 }
 
 #[test]
