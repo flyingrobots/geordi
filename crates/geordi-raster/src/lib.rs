@@ -6,6 +6,11 @@
     clippy::cast_precision_loss
 )]
 
+extern crate alloc;
+
+mod frame;
+pub use frame::{Frame, FrameError};
+
 use bunny_num::FixedQ32_32;
 use core::num::TryFromIntError;
 

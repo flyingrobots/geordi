@@ -13,5 +13,24 @@ represent the sum exactly. Round to the nearest raster step, with ties toward
 positive infinity. A positive half step maps to 1 and a negative half step
 maps to 0. Reject a rounded result outside [−2³¹, 2³¹−1].
 
-This law covers coordinates. Coverage and compositing require additional
-rules before an implementation can claim canonical rendering.
+## Opaque RGBA8 frame and source-over
+
+Initialize every pixel with the supplied background RGB bytes and alpha 255.
+Store premultiplied RGBA8 in row-major order, with red first and no row
+padding. A span starting at (x0, y) applies its coverage bytes from left to
+right. Reject an out-of-bounds span before writing any pixels. An empty span
+is valid at any x0 from zero through the row width on an existing row.
+
+Paint is straight RGBA8. Evaluate the following equations in integer byte
+space, without a transfer function. Use unsigned intermediates at least 16
+bits wide. For every product x in [0, 65025], rounded division by 255 is
+defined by `div255(x) = (t + (t >> 8)) >> 8`, where `t = x + 128`.
+
+1. Compute effective source alpha `sa = div255(paint.a * coverage)`.
+2. For each RGB channel, compute `src_pm = div255(paint.channel * sa)`.
+3. Compute `out.channel = src_pm + div255(dst.channel * (255 - sa))`.
+4. Compute `out.a = sa + div255(dst.a * (255 - sa))`. With opaque
+   destination alpha, this equals 255 for every coverage and paint alpha.
+
+The opaque output's straight RGBA8 bytes equal its premultiplied bytes.
+Coverage generation is specified separately.
