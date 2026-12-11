@@ -13,7 +13,7 @@ asset identity, feature requirements, receipts, and validation boundaries.
 For the same canonical input and declared profile, conforming renderers must emit identical RGBA8
 bytes or explicitly refuse the profile. A frame-hash check compares the entire canonical frame.
 Bunny defines the arithmetic and rendering rules. A CPU, WASM or GPU implementation can satisfy
-them. The current rectangle, mesh and strict-text gates establish the narrower claims listed below.
+them. The planned HTML and CSS subset will use this same contract. The current rectangle, mesh and strict-text gates establish the narrower claims listed below.
 See the [render law](docs/design/2026-11-render-law.md#decision) and its
 [first milestone](https://github.com/flyingrobots/geordi/issues/77).
 

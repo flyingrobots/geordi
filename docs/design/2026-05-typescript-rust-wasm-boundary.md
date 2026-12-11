@@ -189,7 +189,7 @@ If the answer is yes, consider Rust/WASM or another shared implementation strate
 | Parse OpenType tables | Rust core, optional WASM package for TypeScript runtimes. |
 | Extract glyph outlines | Rust core, optional WASM package. |
 | Shape complex text | One canonical engine if the feature is added. |
-| Produce pixel-perfect reference output | Rust reference path first; WASM only if browser proof requires it. |
+| Produce pixel-perfect reference output | Rust reference path first; WASM for the planned browser reference path; other conforming implementations may reproduce the same canonical output. |
 | Walk fixture JSON for docs or tests | TypeScript native. |
 
 ## Generated Contract Rule
