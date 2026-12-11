@@ -3,10 +3,11 @@
   {"firstX": "-0.0943643", "otherX": "0.0609346", "maximumX": "0.0609346", "minimumX": "-9.43643e-2", "matches": true},
   {"firstX": "-0.0943643", "otherX": "0.0609346", "maximumX": "0.0609346", "minimumX": "-0.0943643000000000001", "matches": true},
   {"firstX": "-0", "otherX": "-0", "minimumX": "-0", "maximumX": "-0", "matches": true},
-  {"firstX": "-0", "otherX": "-0", "minimumX": "0", "maximumX": "-0", "matches": false},
+  {"firstX": "-0", "otherX": "-0", "minimumX": "0", "maximumX": "-0", "matches": false, "invalidBounds": true},
   {"firstX": "-0", "otherX": "0", "minimumX": "-0", "maximumX": "0", "matches": true},
   {"firstX": "0", "otherX": "-0", "minimumX": "-0", "maximumX": "0", "matches": true},
   {"firstX": "-0", "otherX": "0", "minimumX": "0", "maximumX": "0", "matches": false},
   {"firstX": "-0", "otherX": "0", "minimumX": "-0", "maximumX": "-0", "matches": false},
-  {"firstX": "1", "otherX": "2", "minimumX": "1.000000000000000111", "maximumX": "2", "matches": true}
+  {"firstX": "1", "otherX": "2", "minimumX": "1.000000000000000111", "maximumX": "2", "matches": true},
+  {"firstX": "1", "otherX": "2", "minimumX": "2", "maximumX": "1", "matches": false, "invalidBounds": true}
 ]

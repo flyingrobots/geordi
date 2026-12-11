@@ -1746,6 +1746,8 @@ mod tests {
             minimum_x: String,
             maximum_x: String,
             matches: bool,
+            #[serde(default)]
+            invalid_bounds: bool,
         }
         let dir = bunny_path().join("../bounds-comparison");
         let manifest = std::fs::read_to_string(dir.join("triangle.mesh.json"))?;
@@ -1761,6 +1763,10 @@ mod tests {
                 .replace("-0.0943643", &case.minimum_x)
                 .replace("0.0609346", &case.maximum_x);
             let declared = serde_json::from_str(&text)?;
+            assert_eq!(
+                super::validate_bunny_manifest(&declared).is_err(),
+                case.invalid_bounds
+            );
             assert_eq!(
                 super::validate_bunny_mesh_matches_manifest(&declared, &mesh).is_ok(),
                 case.matches,

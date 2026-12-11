@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   parseRenderFixtureAsciiPlyTriangleMesh,
   parseRenderFixtureMeshAssetManifest,
+  RenderFixtureInvalidMeshAssetManifestError,
   type RenderFixtureMeshAssetManifest,
   type RenderFixtureMeshFixtureManifest,
 } from '@flyingrobots/geordi-render-fixture';
@@ -165,14 +166,18 @@ describe('bunny render report', () => {
       minimumX: string;
       maximumX: string;
       matches: boolean;
+      invalidBounds?: boolean;
     }[];
-    for (const { firstX, otherX, minimumX, maximumX, matches } of cases) {
+    for (const { firstX, otherX, minimumX, maximumX, matches, invalidBounds } of cases) {
       const mesh = parseRenderFixtureAsciiPlyTriangleMesh(
         ply.replace('-0.0943643', firstX).replaceAll('0.0609346', otherX),
       );
-      const declared = parseRenderFixtureMeshAssetManifest(
-        manifest.replace('-0.0943643', minimumX).replace('0.0609346', maximumX),
-      );
+      const source = manifest.replace('-0.0943643', minimumX).replace('0.0609346', maximumX);
+      if (invalidBounds) {
+        expect(() => parseRenderFixtureMeshAssetManifest(source)).toThrow(RenderFixtureInvalidMeshAssetManifestError);
+        continue;
+      }
+      const declared = parseRenderFixtureMeshAssetManifest(source);
       const validate = () => createBunnyFrameReport(0, TEST_MESH_FIXTURE, declared, mesh);
       if (matches) expect(validate).not.toThrow();
       else expect(validate).toThrow(BunnyHarnessManifestMeshMismatchError);

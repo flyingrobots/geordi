@@ -2059,8 +2059,20 @@ function validateMeshAssetBounds(
     return;
   }
 
-  validateVector3(property(value, 'min'), `${path}.min`, 'Mesh asset bounds min', issues);
-  validateVector3(property(value, 'max'), `${path}.max`, 'Mesh asset bounds max', issues);
+  const minValue = property(value, 'min');
+  const maxValue = property(value, 'max');
+  validateVector3(minValue, `${path}.min`, 'Mesh asset bounds min', issues);
+  validateVector3(maxValue, `${path}.max`, 'Mesh asset bounds max', issues);
+  const min = vector3FromJsonValue(minValue);
+  const max = vector3FromJsonValue(maxValue);
+  if (min && max) {
+    for (const axis of [0, 1, 2] as const) {
+      // Math.min selects -0 before +0, just like the mesh extrema calculation.
+      if (!Object.is(Math.min(min[axis], max[axis]), min[axis])) {
+        pushIssue(issues, path, 'Minimum bounds must be less than or equal to maximum bounds');
+      }
+    }
+  }
 }
 
 function validateMeshAssetSource(
