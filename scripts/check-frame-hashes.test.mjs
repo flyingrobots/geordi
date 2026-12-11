@@ -6,9 +6,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+import { parseJson, stringifyJson } from "./lib/contract-gate/json.mjs";
+
 const script = fileURLToPath(new URL("./check-frame-hashes.mjs", import.meta.url));
 const vectorFile = new URL("../fixtures/render-everywhere/frame-hash-vectors.geordi.json", import.meta.url);
-const vectors = JSON.parse(readFileSync(vectorFile, "utf8")).vectors;
+const vectors = parseJson(readFileSync(vectorFile, "utf8")).vectors;
 const entries = vectors.slice(0, 2).map(({ width, height, digest }, index) => ({
   id: `vector-${index}`, profile: "geordi-raster-integer/1", width, height, hash: digest,
 }));
@@ -19,7 +21,7 @@ function run(t, manifest, input) {
   const dir = mkdtempSync(join(tmpdir(), "geordi-frame-hashes-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "manifest.json");
-  writeFileSync(path, JSON.stringify(manifest));
+  writeFileSync(path, stringifyJson(manifest));
   const result = spawnSync(process.execPath, [script, "--manifest", path], { input, cwd: dir, encoding: "utf8" });
   assert.ifError(result.error);
   return result;
@@ -63,7 +65,7 @@ test("rejects invalid manifest versions, duplicate ids and invalid metadata", (t
 
 test("the default CLI resolves the repository manifest from outside the checkout", (t) => {
   const manifest = new URL("../fixtures/render-everywhere/frame-hashes.geordi.json", import.meta.url);
-  const [, ...goldens] = JSON.parse(readFileSync(manifest, "utf8"));
+  const [, ...goldens] = parseJson(readFileSync(manifest, "utf8"));
   const input = goldens.map(({ id, hash }) => `${id} ${hash}`).join("\n");
   const dir = mkdtempSync(join(tmpdir(), "geordi-frame-hashes-cwd-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
