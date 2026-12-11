@@ -420,7 +420,7 @@ async function expectVisibleCanonicalFrame(canvas: Locator): Promise<void> {
     });
     expect(await canvas.screenshot()).toEqual(displayed);
   } finally {
-    await reference.evaluate(({ original, blank }) => blank.replaceWith(original));
+    await reference.evaluate(({ original, blank }) => { blank.replaceWith(original); });
     await reference.dispose();
   }
 }
