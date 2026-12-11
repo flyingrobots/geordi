@@ -3,8 +3,8 @@
 //! Oracles:
 //!
 //! - `binary64_reference` is the camera, projection and edge-drawing code of `bunny.rs` at commit
-//!   `fe8b95b` (the last binary64 version), copied with only `pub(super)` visibility added. It is the
-//!   differential oracle for the whole frame and for every projected position.
+//!   `fe8b95b` (the last binary64 version). It reads the authored PLY positions separately
+//!   and supplies the reference frame and projected positions.
 //! - The recorded digests are change detectors (class 5): SHA-256 of the RGBA bytes that commit
 //!   `fe8b95b` rendered, recorded by running that commit, not this one.
 
@@ -26,8 +26,9 @@ const FRAMES_PER_TURN: u64 = 480;
 /// rotated position and the eye (half a raw unit per coordinate, under 0.9 raw units each after
 /// the dot product with a unit row), the look-at basis (at most one raw unit per component, so
 /// under 2 raw units over an offset whose components sum to under 2), and the four rounded
-/// products and the rounded translation entry (half a raw unit each, 2.5). That is under 7; the
-/// budget is 8.
+/// products and the rounded translation entry (half a raw unit each, 2.5). Mesh ingress adds at
+/// most sqrt(3)/2 raw unit of position error in Euclidean norm. Rotation preserves that norm,
+/// and projection onto a unit view row cannot increase it. The total stays below 8.
 const VIEW_ERROR_RAW_UNITS: f64 = 8.0;
 
 /// Allowance in pixels for the steps after the divide: half a raw NDC unit times half the
