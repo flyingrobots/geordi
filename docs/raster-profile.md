@@ -72,3 +72,20 @@ For `geordi-frame-hash/1`, feed SHA-256 the following bytes in order.
 3. The straight RGBA8 pixels in row-major order, without padding. A zero-area frame contributes no pixel bytes.
 
 Prefix the 64 lowercase hexadecimal digest digits with `sha256:`. The shared [golden vectors](../fixtures/render-everywhere/frame-hash-vectors.geordi.json) encode the pixel payload as hexadecimal.
+
+## Paths and fill rules
+
+A path contains zero or more contours. A move starts a contour at the given
+point. A line appends its endpoint to the current contour. A line with no
+current point starts at its own endpoint. Close connects the final point to
+the start. A line following close starts a new contour at the closed
+contour's start. Repeated closes have no further effect. Filling implicitly
+closes every open contour. Contours with fewer than three points contribute
+no area.
+
+Evaluate the winding number across all contours in one sweep. The nonzero
+rule includes each region where winding is nonzero. The even-odd rule
+includes each region where winding is odd, including negative odd values.
+Integrate that region's area within each pixel, round once with the coverage
+formula above, and composite once. Two coincident same-direction contours
+produce a solid interior under nonzero and an empty one under even-odd.
