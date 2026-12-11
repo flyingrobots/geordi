@@ -979,7 +979,7 @@ fn draw_rect(
                 .map_err(|_| GeordiRenderError::buffer_size())?;
             let mut tile = geordi_raster::Frame::new(w, h, [0; 3])
                 .map_err(|_| GeordiRenderError::buffer_size())?;
-            tile.fill_path(&path, geordi_raster::FillRule::NonZero, fill)
+            tile.fill_path(&path, FillRule::NonZero, fill)
                 .map_err(|_| GeordiRenderError::buffer_size())?;
             for (dy, row) in tile.to_straight_rgba8().chunks_exact(w * 4).enumerate() {
                 let start = ((y + dy) * image.width + x) * 4;
@@ -990,9 +990,9 @@ fn draw_rect(
     Ok(())
 }
 
-fn raster_pixels(pixels: usize) -> Result<geordi_raster::RasterCoord, GeordiRenderError> {
+fn raster_pixels(pixels: usize) -> Result<RasterCoord, GeordiRenderError> {
     let integer = i32::try_from(pixels).map_err(|_| GeordiRenderError::buffer_size())?;
-    geordi_raster::RasterCoord::from_q32_32_raw(i64::from(integer) << 32)
+    RasterCoord::from_q32_32_raw(i64::from(integer) << 32)
         .map_err(|_| GeordiRenderError::buffer_size())
 }
 
