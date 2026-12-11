@@ -509,6 +509,15 @@ mod tests {
         "sha256:975e7f9b160b4ea15b0e225e21b10828ebcf678df020d2f6a46aa408fdcf5cd6";
 
     #[test]
+    fn rejects_coordinates_outside_signed_q32_range() {
+        let source = "ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n2147483648 0 0\n3 0 0 0\n";
+        assert!(matches!(
+            parse_ascii_ply_triangle_mesh(source),
+            Err(PlyMeshParseError::Vertex(_))
+        ));
+    }
+
+    #[test]
     fn computes_the_stanford_bunny_hash_from_committed_bytes() -> Result<(), Box<dyn Error>> {
         let bytes = fs::read(bunny_path())?;
 
