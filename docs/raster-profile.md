@@ -73,6 +73,31 @@ For `geordi-frame-hash/1`, feed SHA-256 the following bytes in order.
 
 Prefix the 64 lowercase hexadecimal digest digits with `sha256:`. The shared [golden vectors](../fixtures/render-everywhere/frame-hash-vectors.geordi.json) encode the pixel payload as hexadecimal.
 
+### Golden frame manifest
+
+Native and browser ports compare their observed frame hashes with the same
+[manifest](../fixtures/render-everywhere/frame-hashes.geordi.json). It is a flat
+JSON array. Its first element is the format string `geordi-frame-hash-manifest/1`.
+Each subsequent element is an object with five required fields.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique fixture identifier, a nonempty string without whitespace |
+| `profile` | Rendering profile, such as `geordi-raster-integer/1`, a nonempty string without whitespace |
+| `width`, `height` | Frame dimensions in pixels, each an unsigned 32-bit integer |
+| `hash` | The `geordi-frame-hash/1` digest, prefixed with `sha256:` and written in lowercase hexadecimal |
+
+A manifest with just the format string has zero expected frames. Add a fixture
+entry when its renderer port establishes the golden frame bytes. The input
+vectors above exercise the digest encoding separately.
+
+Pipe the host's output into `node scripts/check-frame-hashes.mjs`. Each
+nonblank line contains the fixture ID and hash separated by whitespace. The
+checker accepts any observation order and trims surrounding whitespace. It
+exits 0 when every expected ID occurs exactly once with its recorded hash.
+A missing, extra, duplicate, malformed or mismatched observation exits 1 with
+a diagnostic on stderr. To check a different manifest, pass `--manifest PATH`.
+
 ## Paths and fill rules
 
 A path contains zero or more contours. A move starts a contour at the given
@@ -89,6 +114,40 @@ includes each region where winding is odd, including negative odd values.
 Integrate that region's area within each pixel, round once with the coverage
 formula above, and composite once. Two coincident same-direction contours
 produce a solid interior under nonzero and an empty one under even-odd.
+
+## Quadratic and cubic Bézier flattening
+
+The path's tolerance T is a positive integer in raw Q24.8 units. The default
+is 64 (¼ pixel). With no current point, a curve starts at its first control
+point. After close it starts at the previous contour's origin. If all
+controls and endpoints coincide, append no segment.
+
+For degree d (2 or 3), compute every second difference
+Dᵢ = Pᵢ − 2Pᵢ₊₁ + Pᵢ₊₂ in raw coordinates. Let M be the greatest
+|Dᵢ.x| + |Dᵢ.y|. Choose the smallest positive integer n such that
+
+    2 (4 T − 3) n² ≥ d (d − 1) M.
+
+Compute the ceiling square root with integer arithmetic. The representable
+control coordinates bound M by 4 (2³² − 1). Thus the segment cap is 227024
+for any positive tolerance, and 14273 at the default tolerance. The bound
+covers the entire input range without truncating a curve.
+
+At i = 1 through n, evaluate the Bernstein polynomial at i/n. Multiply the
+control coordinates by their integer Bernstein weights, sum in signed
+128-bit arithmetic, and divide by nᵈ once per coordinate. Round to the
+nearest raw unit with ties toward positive infinity. Join successive samples
+to the previous point. The last sample is the exact endpoint.
+
+The second derivative is d(d−1) times a convex combination of the second
+differences, so its Euclidean norm is at most d(d−1)M. Over a parameter
+interval of length 1/n the linear interpolation error is bounded by
+d(d−1)M/(8n²), from the integral remainder for linear interpolation.
+Rounding each endpoint displaces it by at most √2/2 raw units. Linear
+interpolation between rounded endpoints adds no greater displacement.
+Reserving ¾ of a raw unit for rounding therefore bounds the Euclidean
+distance between the true curve and its polyline at corresponding
+parameters by T throughout every segment.
 
 ## Straight polyline strokes
 
