@@ -124,6 +124,16 @@ fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAp
         }
         NativeMode::FrameHash | NativeMode::FrameEvidence { .. } => {
             let (id, image) = load_frame_image(&args.fixture_dir)?;
+            // Temporary hosted macOS-only #104 evidence for transparent strict-text pixels.
+            #[cfg(target_os = "macos")]
+            let image = if id == "render-everywhere:strict-text:geordi" {
+                let mut pixels = image.rgba().to_vec();
+                pixels[0] = 17;
+                RenderedImage::from_rgba8(image.width(), image.height(), pixels)
+                    .expect("same frame dimensions and byte count")
+            } else {
+                image
+            };
             let hash = image.frame_hash()?;
             if let NativeMode::FrameEvidence { expected, path } = &args.mode
                 && *expected != hash
