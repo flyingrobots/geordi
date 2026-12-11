@@ -423,3 +423,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "resize_tests.rs"]
+mod resize_tests;
