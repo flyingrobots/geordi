@@ -916,8 +916,8 @@ pub fn render_strict_text_outline_glyphs_to_image(
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct RenderRect {
-    height: usize,
-    width: usize,
+    height: i64,
+    width: i64,
     x: i64,
     y: i64,
 }
@@ -939,8 +939,8 @@ impl RenderRect {
             .as_ref()
             .ok_or_else(|| GeordiRenderError::integer(&node.id, "props"))?;
         Ok(Self {
-            height: positive_dimension_to_usize(&node.id, "height", props.height)?,
-            width: positive_dimension_to_usize(&node.id, "width", props.width)?,
+            height: positive_dimension_to_i64(&node.id, "height", props.height)?,
+            width: positive_dimension_to_i64(&node.id, "width", props.width)?,
             x: coordinate_to_i64(&node.id, "x", props.x)?,
             y: coordinate_to_i64(&node.id, "y", props.y)?,
         })
@@ -957,11 +957,10 @@ fn draw_rect(
 ) -> Result<(), GeordiRenderError> {
     const TILE: usize = 512;
     let clip = |origin: i64,
-                length: usize,
+                length: i64,
                 limit: usize|
      -> Result<core::ops::Range<usize>, GeordiRenderError> {
         let limit = i64::try_from(limit).map_err(|_| GeordiRenderError::buffer_size())?;
-        let length = i64::try_from(length).map_err(|_| GeordiRenderError::buffer_size())?;
         let start = usize::try_from(origin.clamp(0, limit))
             .map_err(|_| GeordiRenderError::buffer_size())?;
         let end = usize::try_from(origin.saturating_add(length).clamp(0, limit))
@@ -1178,16 +1177,16 @@ fn scene_dimension_to_usize(value: f64) -> Result<usize, GeordiRenderError> {
     integer_f64_to_usize("__scene__", "dimension", value)
 }
 
-fn positive_dimension_to_usize(
+fn positive_dimension_to_i64(
     node_id: &str,
     property: &str,
     value: f64,
-) -> Result<usize, GeordiRenderError> {
+) -> Result<i64, GeordiRenderError> {
     if value <= 0.0 {
         return Err(GeordiRenderError::integer(node_id, property));
     }
 
-    integer_f64_to_usize(node_id, property, value)
+    coordinate_to_i64(node_id, property, value)
 }
 
 fn integer_f64_to_usize(
