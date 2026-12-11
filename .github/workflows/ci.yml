@@ -134,8 +134,8 @@ jobs:
       - name: Verify native strict text smoke gate (geordi fixture)
         run: cargo run -p native-render-everywhere -- --strict-text-smoke fixtures/render-everywhere/strict-text/geordi.strict-text.geordi.json
 
-      - name: Capture browser counterpart after an early native rectangle mismatch
-        if: ${{ failure() && steps.native_frames.outcome == 'failure' && hashFiles('target/frame-evidence/native/render-everywhere%3Ahello-panel.rgba') != '' }}
+      - name: Capture browser counterparts after an early native hash mismatch
+        if: ${{ failure() && steps.native_frames.outcome == 'failure' && hashFiles('target/frame-evidence/native/*.rgba') != '' }}
         run: |
           pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install --with-deps chromium firefox webkit
           pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browser --grep @frame-hash
@@ -149,7 +149,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload chromium frame evidence
-        if: ${{ failure() && hashFiles('target/frame-evidence/chromium/*.rgba') != '' }}
+        if: ${{ failure() && hashFiles('target/frame-evidence/chromium/**/*.rgba') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: frame-diff-chromium
@@ -157,7 +157,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload firefox frame evidence
-        if: ${{ failure() && hashFiles('target/frame-evidence/firefox/*.rgba') != '' }}
+        if: ${{ failure() && hashFiles('target/frame-evidence/firefox/**/*.rgba') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: frame-diff-firefox
@@ -165,7 +165,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload webkit frame evidence
-        if: ${{ failure() && hashFiles('target/frame-evidence/webkit/*.rgba') != '' }}
+        if: ${{ failure() && hashFiles('target/frame-evidence/webkit/**/*.rgba') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: frame-diff-webkit

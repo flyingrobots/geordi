@@ -663,7 +663,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(textButton).toHaveAttribute('aria-pressed', 'true');
   await expect(rectanglesButton).toHaveAttribute('aria-pressed', 'false');
   await expect(bunnyButton).toHaveAttribute('aria-pressed', 'false');
-  await expect(rendererMarker).toHaveText('browser-canvas-outline-glyphs');
+  await expect(rendererMarker).toHaveText('browser-wasm-outline-glyphs');
   await expect(textPanel).toBeVisible();
   await expect(rectanglePanel).toBeHidden();
   await expect(bunnyPanel).toBeHidden();
@@ -789,7 +789,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(textReport).toBeHidden();
   await textPanel.getByText('Text metadata').click();
   await expect(textReport).toBeVisible();
-  await expect(textReport).toContainText('browser-canvas-outline-glyphs');
+  await expect(textReport).toContainText('browser-wasm-outline-glyphs');
   await expect(textReport).toContainText(`fixtureId=${strictTextFixture.id}`);
   await expect(textReport).toContainText(`fixtureHash=${artifactHash(strictTextFixtureSource)}`);
   await expect(textReport).toContainText(`fontPackPath=${strictTextFixture.fontPackPath}`);
