@@ -582,7 +582,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(rectanglesButton).toHaveAttribute('aria-pressed', 'true');
   await expect(bunnyButton).toHaveAttribute('aria-pressed', 'false');
   await expect(textButton).toHaveAttribute('aria-pressed', 'false');
-  await expect(rendererMarker).toHaveText('browser-canvas');
+  await expect(rendererMarker).toHaveText('geordi-raster-wasm');
   await expect(rectanglePanel).toBeVisible();
   await expect(bunnyPanel).toBeHidden();
   await expect(textPanel).toBeHidden();
