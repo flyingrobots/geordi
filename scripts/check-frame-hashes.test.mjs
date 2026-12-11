@@ -60,3 +60,14 @@ test("rejects invalid manifest versions, duplicate ids and invalid metadata", (t
     assert.match(result.stderr, error);
   }
 });
+
+test("the default CLI resolves the repository manifest from outside the checkout", (t) => {
+  const manifest = new URL("../fixtures/render-everywhere/frame-hashes.geordi.json", import.meta.url);
+  const [, ...goldens] = JSON.parse(readFileSync(manifest, "utf8"));
+  const input = goldens.map(({ id, hash }) => `${id} ${hash}`).join("\n");
+  const dir = mkdtempSync(join(tmpdir(), "geordi-frame-hashes-cwd-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const result = spawnSync(process.execPath, [script], { input, cwd: dir, encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+});
