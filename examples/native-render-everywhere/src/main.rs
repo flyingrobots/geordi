@@ -251,12 +251,7 @@ impl NativeArgs {
                 })
             }
             [flag, fixture_dir] => {
-                let mode = match flag.to_str() {
-                    Some("--check") => NativeMode::Check,
-                    Some("--frame-hash") => NativeMode::FrameHash,
-                    Some("--smoke") => NativeMode::Smoke,
-                    _ => return Err(NativeArgsError),
-                };
+                let mode = native_output_mode(flag)?;
                 Ok(Self {
                     fixture_dir: PathBuf::from(fixture_dir),
                     frame_index: 0,
@@ -273,6 +268,15 @@ impl NativeArgs {
             }),
             _ => Err(NativeArgsError),
         }
+    }
+}
+
+fn native_output_mode(flag: &OsStr) -> Result<NativeMode, NativeArgsError> {
+    match flag.to_str() {
+        Some("--check") => Ok(NativeMode::Check),
+        Some("--frame-hash") => Ok(NativeMode::FrameHash),
+        Some("--smoke") => Ok(NativeMode::Smoke),
+        _ => Err(NativeArgsError),
     }
 }
 
