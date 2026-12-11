@@ -11,6 +11,8 @@ export interface CompileOptions {
      * Emit `scene.geordi.json`, its source map `scene.geordi.map.json`, and
      * the receipt `scene.geordi.json.receipt` together. TypeScript-only
      * emission produces no IR receipt.
+     *
+     * @see [Artifact contract tests](../../test/artifactBuilder.test.ts)
      */
     irJson?: boolean;
     tsTypes?: boolean;
