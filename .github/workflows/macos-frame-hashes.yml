@@ -41,3 +41,40 @@ jobs:
           name: frame-diff-native-macos
           path: target/frame-evidence/native/
           if-no-files-found: error
+
+      - name: Install pnpm for macOS mismatch diagnostics
+        if: ${{ failure() && hashFiles('target/frame-evidence/native/*.rgba') != '' }}
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.30.0
+
+      - name: Compare the failing macOS frames with browser WASM frames
+        if: ${{ failure() && hashFiles('target/frame-evidence/native/*.rgba') != '' }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install chromium firefox webkit
+          pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browser --grep @frame-hash
+
+      - name: Upload macOS chromium comparison
+        if: ${{ failure() && hashFiles('target/frame-evidence/chromium/**/*.rgba') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-diff-macos-chromium
+          path: target/frame-evidence/chromium/
+          if-no-files-found: error
+
+      - name: Upload macOS firefox comparison
+        if: ${{ failure() && hashFiles('target/frame-evidence/firefox/**/*.rgba') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-diff-macos-firefox
+          path: target/frame-evidence/firefox/
+          if-no-files-found: error
+
+      - name: Upload macOS webkit comparison
+        if: ${{ failure() && hashFiles('target/frame-evidence/webkit/**/*.rgba') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-diff-macos-webkit
+          path: target/frame-evidence/webkit/
+          if-no-files-found: error
