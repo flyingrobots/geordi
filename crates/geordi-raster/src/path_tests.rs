@@ -84,6 +84,21 @@ fn disjoint_half_pixel_contours_round_only_after_union() -> Result<(), FrameErro
 }
 
 #[test]
+fn sub_byte_contours_cross_a_rounding_threshold_together() -> Result<(), FrameError> {
+    let mut path = Path::new();
+    for x in [0, 4] {
+        contour(&mut path, &[(x, 0), (x + 1, 0), (x + 1, 128), (x, 128)]);
+        // Each strip covers 1/512 pixel, below the half-byte threshold.
+        // Together they cover 1/256 pixel and round to one coverage byte.
+        let expected = u8::from(x != 0);
+        for rule in [FillRule::NonZero, FillRule::EvenOdd] {
+            assert_eq!(mask(&path, rule, 1, 1)?, [expected]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn explicit_close_resumes_at_origin_and_degenerate_contours_do_nothing() -> Result<(), FrameError> {
     let mut explicit = Path::new();
     explicit.close();
