@@ -23,6 +23,12 @@ use core::num::TryFromIntError;
 pub struct RasterCoord(i32);
 
 impl RasterCoord {
+    /// Creates a device coordinate from its exact Q24.8 representation.
+    #[must_use]
+    pub const fn from_raw(raw: i32) -> Self {
+        Self(raw)
+    }
+
     /// Returns the signed count of 1/256-pixel steps.
     #[must_use]
     pub const fn raw(self) -> i32 {
