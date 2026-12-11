@@ -46,6 +46,7 @@ jobs:
           cargo clippy -p geordi-raster --all-targets -- -D warnings
           cargo clippy -p geordi-raster --target wasm32-unknown-unknown -- -D warnings
           node --test scripts/check-no-float.test.mjs scripts/check-frame-hashes.test.mjs
+          cargo run --quiet --locked -p geordi-renderer --example strict_text_frame_hashes | node scripts/check-frame-hashes.mjs
           cargo test -p geordi-raster
           cargo build -p geordi-raster --target wasm32-unknown-unknown
 
