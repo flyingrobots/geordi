@@ -96,18 +96,45 @@ impl ApplicationHandler for App<'_> {
 
 /// Recover a lost surface by creating a new surface before configuring it. An outdated
 /// surface only needs reconfiguration. One failed recovery is reported to the caller.
-fn restore_surface(
+fn restore_surface<T>(
     already_retried: bool,
     lost: bool,
-    recreate: impl FnOnce() -> Result<(), Failure>,
+    current: &mut T,
+    recreate: impl FnOnce() -> Result<T, Failure>,
+    configure: impl FnOnce(&T) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
     if already_retried {
         return Err(fault("surface unavailable after recovery"));
     }
     if lost {
-        recreate()?;
+        let replacement = recreate()?;
+        configure(&replacement)?;
+        *current = replacement;
+    } else {
+        configure(current)?;
     }
     Ok(())
+}
+
+/// Convert wgpu's scoped errors to the host diagnostic before returning a result.
+fn gpu_checked<T>(device: &wgpu::Device, operation: impl FnOnce() -> T) -> Result<T, Failure> {
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let value = operation();
+    let errors = [validation, memory, internal].map(|scope| pollster::block_on(scope.pop()));
+    if let Some(error) = errors.into_iter().flatten().next() {
+        return Err(fault(error.to_string()));
+    }
+    Ok(value)
+}
+
+fn configure_surface(
+    surface: &wgpu::Surface<'_>,
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+) -> Result<(), Failure> {
+    gpu_checked(device, || surface.configure(device, config))
 }
 
 struct Presenter {
@@ -190,12 +217,8 @@ impl Presenter {
             &scene.pack,
             &scene.frame,
         )?;
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        surface.configure(&device, &config);
-        let transfer = Transfer::new(&device, config.format, &target);
-        if let Some(error) = pollster::block_on(scope.pop()) {
-            return Err(fault(error.to_string()));
-        }
+        configure_surface(&surface, &device, &config)?;
+        let transfer = gpu_checked(&device, || Transfer::new(&device, config.format, &target))?;
         let info = adapter.get_info();
         let evidence = Some(serde_json::json!({
             "preparedBufferSha256":scene.prepared.sha256(), "frameRgbaSha256":sha256_hex(&rgba),
@@ -217,7 +240,7 @@ impl Presenter {
     }
     fn present(&mut self) -> Result<(), Failure> {
         use wgpu::CurrentSurfaceTexture as Acquired;
-        let frame = match self.surface.get_current_texture() {
+        let frame = match gpu_checked(&self.device, || self.surface.get_current_texture())? {
             Acquired::Success(frame) | Acquired::Suboptimal(frame) => frame,
             Acquired::Timeout => {
                 self.window.request_redraw();
@@ -225,14 +248,17 @@ impl Presenter {
             }
             Acquired::Occluded => return Ok(()),
             state @ (Acquired::Lost | Acquired::Outdated) => {
-                restore_surface(self.recovering, matches!(state, Acquired::Lost), || {
-                    self.surface = self
-                        .instance
-                        .create_surface(self.window.clone())
-                        .map_err(|error| display_error(error.to_string()))?;
-                    Ok(())
-                })?;
-                self.surface.configure(&self.device, &self.config);
+                restore_surface(
+                    self.recovering,
+                    matches!(state, Acquired::Lost),
+                    &mut self.surface,
+                    || {
+                        self.instance
+                            .create_surface(self.window.clone())
+                            .map_err(|error| display_error(error.to_string()))
+                    },
+                    |surface| configure_surface(surface, &self.device, &self.config),
+                )?;
                 self.recovering = true;
                 self.window.request_redraw();
                 return Ok(());
@@ -240,13 +266,15 @@ impl Presenter {
             Acquired::Validation => return Err(fault("surface acquisition failed validation")),
         };
         self.recovering = false;
-        self.transfer.draw(
-            &self.device,
-            &self.queue,
-            &frame
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default()),
-        );
+        gpu_checked(&self.device, || {
+            self.transfer.draw(
+                &self.device,
+                &self.queue,
+                &frame
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor::default()),
+            );
+        })?;
         self.window.pre_present_notify();
         frame.present();
         if let Some(report) = self.evidence.take() {
@@ -261,6 +289,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recovery_rejects_an_unconfigurable_surface() {
+        for lost in [false, true] {
+            let mut current = "original";
+            let result = restore_surface(
+                false,
+                lost,
+                &mut current,
+                || Ok("replacement"),
+                |candidate| {
+                    assert_eq!(*candidate, if lost { "replacement" } else { "original" });
+                    Err(fault("configuration rejected"))
+                },
+            );
+            assert_eq!(
+                result.err().map(|error| error.code),
+                Some(ErrorCode::RendererFault.as_str())
+            );
+            assert_eq!(current, "original");
+        }
+    }
+
+    #[test]
     fn loss_recreates_once_and_outdated_keeps_the_surface() {
         for (retried, lost, expected_calls, success) in [
             (false, true, 1, true),
@@ -269,10 +319,16 @@ mod tests {
             (true, false, 0, false),
         ] {
             let mut calls = 0;
-            let result = restore_surface(retried, lost, || {
-                calls += 1;
-                Ok(())
-            });
+            let result = restore_surface(
+                retried,
+                lost,
+                &mut (),
+                || {
+                    calls += 1;
+                    Ok(())
+                },
+                |()| Ok(()),
+            );
             assert_eq!((calls, result.is_ok()), (expected_calls, success));
             if let Err(error) = result {
                 assert_eq!(error.code, ErrorCode::RendererFault.as_str());
