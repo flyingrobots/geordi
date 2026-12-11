@@ -148,3 +148,54 @@ interpolation between rounded endpoints adds no greater displacement.
 Reserving ¾ of a raw unit for rounding therefore bounds the Euclidean
 distance between the true curve and its polyline at corresponding
 parameters by T throughout every segment.
+
+## Straight polyline strokes
+
+`stroke_polyline` takes Q24.8 centerline points and a Q24.8 width and returns a fill path.
+Fill the whole path once with the nonzero rule. Each segment contributes a rectangle. At
+each turn, a bevel triangle connects the joint to the outside corners of the two rectangles.
+The rectangles and bevels have the same winding so that retraced segments, self-intersections
+and overlapping joins contribute their union to a single coverage calculation.
+
+For a segment difference `(dx, dy)`, let `s = dx² + dy²`. Its tangent is
+`(dx, dy) / √s` and its left normal is `(-dy, dx) / √s`. The rectangle extends half
+the width to either side. Butt caps end on the endpoint perpendiculars. Square caps
+extend the first and last endpoints by half the width along the outward tangent.
+Combine tangent and normal offsets before rounding each corner component to the nearest
+raw coordinate. Break ties toward positive infinity, including negative offsets.
+
+A corner offset has the form `n / (2√s)`, with integral numerator `n`. Its doubled
+absolute value has integer part `k = isqrt(floor(n² / s))`. An even `k` rounds the
+magnitude down. An odd `k` rounds it up except at an exact negative tie, identified by
+`k²s = n²`. Use signed 64-bit segment differences and widened squared quantities to
+support endpoints at opposite ends of the coordinate range.
+
+Skip repeated consecutive points and combine collinear segments that continue in the same
+direction. Keep a change of direction at a foldback. Fewer than two distinct points or a zero width yields
+an empty path. The minimum positive width is one raw unit (1/256 pixel). Subpixel
+geometry can collapse during corner rounding or produce zero coverage in an individual
+pixel. Negative widths and corners outside signed Q24.8 return an error.
+
+## Shape builders
+
+`Path::rect(x, y, width, height)` starts at the top left, traverses the top,
+right, bottom and left edges, and closes the contour. A zero width or height
+returns an empty path. Negative dimensions return `ShapeError::NegativeSize`,
+including when the other dimension is zero.
+
+`Path::circle(cx, cy, radius)` describes four cubic Bézier quarters at the
+default path tolerance. Start at the right cardinal point and visit the bottom,
+left, top, and right cardinal points in order. For each quarter, displace the
+first control from the start along its tangent and the second control from
+the end against its tangent. Both displacements use the same raw magnitude
+`k = floor((radius_raw × 36195 + 32768) / 65536)`; apply the sign after
+rounding. The product fits a signed 64-bit intermediate for every valid radius.
+Close the contour after flattening the four cubics with the Bézier law above.
+
+A zero radius returns an empty path and a negative radius returns
+`ShapeError::NegativeSize`. Both builders reject a nonempty shape whose
+extrema exceed signed Q24.8 with `ShapeError::CoordinateOverflow`. Clipping
+to the frame happens during fill. Reflecting a fractional circle center
+across a frame axis reflects the coverage mask to within one coverage byte;
+the flattening law rounds midpoint ties toward positive infinity on both
+sides of the axis.
