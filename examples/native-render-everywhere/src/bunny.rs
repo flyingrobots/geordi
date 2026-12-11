@@ -1736,6 +1736,38 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     #[test]
+    fn window_buffer_requires_exact_nonzero_rgba_dimensions()
+    -> Result<(), super::NativeBunnyWindowError> {
+        let rgba = [1, 2, 3, 0, 4, 5, 6, 255];
+        assert_eq!(
+            super::minifb_buffer_from_rgba(&rgba, 2, 1)?,
+            [0x010203, 0x040506]
+        );
+        for (bytes, width, height) in [
+            (&rgba[..7], 2, 1),
+            (&rgba[..4], 2, 1),
+            (&rgba[..5], 1, 1),
+            (&rgba[..], 1, 1),
+            (&rgba[..], 0, 2),
+            (&rgba[..], 2, 0),
+            (&rgba[..], usize::MAX, 2),
+            (&rgba[..], usize::MAX / 4 + 1, 1),
+        ] {
+            assert!(
+                matches!(
+                    super::minifb_buffer_from_rgba(bytes, width, height),
+                    Err(super::NativeBunnyWindowError {
+                        source: super::NativeBunnyWindowErrorSource::BufferSize
+                    })
+                ),
+                "accepted {} bytes for {width} × {height}",
+                bytes.len()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn compares_authored_bounds_before_coordinate_quantization()
     -> Result<(), Box<dyn std::error::Error>> {
         #[derive(serde::Deserialize)]
