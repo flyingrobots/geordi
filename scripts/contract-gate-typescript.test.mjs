@@ -829,3 +829,43 @@ test('a frozen stable package needs a higher major with records for both contrac
   const result = compare(base, { ...next, 'contracts/changes/new.json': record('@demo/api/2', 'additive') });
   assert.equal(result.status, 0, result.raw.stdout + result.raw.stderr);
 });
+
+test('invalid package freeze decisions fail registry validation', () => {
+  for (const decisions of [
+    [apiDecision, apiDecision], [{ ...apiDecision, package: '@demo/absent' }],
+    [{ ...apiDecision, statusEvidence: '   ' }], [{ package: apiDecision.package, status: 'frozen' }],
+  ]) {
+    const head = versionedApi('0.1.0');
+    head['contracts/registry.json'].typescriptPackages.overrides = decisions;
+    const result = compare(versionedApi('0.1.0', { frozen: false }), head);
+    assert.notEqual(result.status, 0);
+    assert.ok(result.stderr.some((line) => line.code === 'GEORDI_E_CONTRACT_GATE_REGISTRY'), result.raw.stderr);
+  }
+});
+
+test('a frozen package cannot disappear, lose its freeze or move backwards', () => {
+  const base = versionedApi('1.0.0');
+  const oldRecord = { 'contracts/changes/old.json': record('@demo/api/1', 'breaking') };
+  for (const head of [
+    { 'contracts/registry.json': registry(), ...oldRecord },
+    versionedApi('2.0.0', { frozen: false, records: oldRecord }),
+    versionedApi('0.9.0', { records: oldRecord }),
+  ]) {
+    assert.ok(codes(compare(base, head)).includes('GEORDI_E_CONTRACT_FROZEN_REMOVED'));
+  }
+  const privateHead = versionedApi('1.0.0', { frozen: false, records: oldRecord });
+  privateHead['packages/api/package.json'].private = true;
+  assert.ok(codes(compare(base, privateHead)).includes('GEORDI_E_CONTRACT_FROZEN_REMOVED'));
+});
+
+test('promotion to 1.0 retains the per-package freeze and unrelated packages stay draft', () => {
+  const other = pkg('dep', '@demo/dep', { 'index.ts': 'export const thing = 1;' });
+  const legacy = { 'contracts/changes/history.json': record(CONTRACT, 'additive') };
+  const run = compare(
+    { ...versionedApi('0.1.0'), ...other, ...legacy },
+    { ...versionedApi('1.0.0', { changed: true }), ...other, ...legacy, ...breakingRecord,
+      'contracts/changes/new.json': record('@demo/api/1', 'additive') },
+  );
+  assert.equal(run.status, 0, run.raw.stdout + run.raw.stderr);
+  assert.equal(run.contracts.find((line) => line.contract === DEP_CONTRACT).headStatus, 'draft');
+});
