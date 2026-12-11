@@ -3568,11 +3568,11 @@ mod tests {
 
         assert_eq!(loaded.image.width(), 192);
         assert_eq!(loaded.image.height(), 64);
-        assert_eq!(loaded.smoke.nonblank_pixel_count, 2092);
+        assert_eq!(loaded.smoke.nonblank_pixel_count, 2698);
         assert_eq!(loaded.smoke.min_x, 2);
         assert_eq!(loaded.smoke.min_y, 13);
-        assert_eq!(loaded.smoke.max_x, 175);
-        assert_eq!(loaded.smoke.max_y, 47);
+        assert_eq!(loaded.smoke.max_x, 176);
+        assert_eq!(loaded.smoke.max_y, 48);
         assert_eq!(loaded.probes.len(), 8);
         let text = output_text(&output);
         assert!(text.contains("Geordi native strict text fixture loaded"));
@@ -3620,8 +3620,8 @@ mod tests {
         ));
         assert!(text.contains("allowedNonblankBounds=2,13..176,48"));
         assert!(text.contains("canvas=192x64"));
-        assert!(text.contains("nonblankPixels=2092"));
-        assert!(text.contains("nonblankBounds=2,13..175,47"));
+        assert!(text.contains("nonblankPixels=2698"));
+        assert!(text.contains("nonblankBounds=2,13..176,48"));
         assert!(text.contains("bounds=passed"));
         assert!(
             text.contains("probe=text-background-top expected=transparent tolerance=alpha-zero x=100 y=5 rgba=0,0,0,0")

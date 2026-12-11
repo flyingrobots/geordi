@@ -1,7 +1,7 @@
 //! Native Rust runtime profile checks and rectangle rendering for Geordi IR artifacts.
 
 use geordi_ir::{
-    GEORDI_IR_VERSION, GEORDI_NUMERIC_PROFILE, GeordiGlyphRun, GeordiIr, GeordiIrValidationError,
+    GEORDI_IR_VERSION, GEORDI_NUMERIC_PROFILE, GeordiIr, GeordiIrValidationError,
     GeordiPositionedGlyph, GeordiRayTracedScene, GeordiStrictTextFixtureManifest,
     GeordiStrictTextFixtureValidationError, GeordiStrictTextOutlineCommand,
     GeordiStrictTextOutlineEvidenceGlyph, GeordiStrictTextOutlineEvidencePack,
@@ -10,6 +10,7 @@ use geordi_ir::{
     validate_geordi_strict_text_evidence_line_boxes, validate_geordi_strict_text_fixture_manifest,
     validate_geordi_strict_text_outline_evidence_pack,
 };
+use geordi_raster::{FillRule, Path as RasterPath, RasterCoord};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -883,7 +884,20 @@ pub fn render_strict_text_outline_glyphs_to_image(
     let paint = strict_text_paint(evidence)?;
     let render_paths = build_strict_text_render_paths(fixture, evidence)?;
 
-    fill_strict_text_paths(&mut image, &render_paths.segments, paint)?;
+    render_paths
+        .path
+        .coverage_spans(width, height, FillRule::NonZero, |y, x, coverages| {
+            let start = (y * width + x) * 4;
+            for (pixel, &coverage) in image.rgba[start..].chunks_exact_mut(4).zip(coverages) {
+                let alpha =
+                    ((u16::from(paint[3]) * u16::from(coverage) + 127) / 255).to_le_bytes()[0];
+                if alpha > 0 {
+                    pixel.copy_from_slice(&[paint[0], paint[1], paint[2], alpha]);
+                }
+            }
+            Ok(())
+        })
+        .map_err(|_| GeordiStrictTextRenderError::buffer_size())?;
 
     Ok(GeordiStrictTextOutlineRenderResult {
         image,
@@ -908,30 +922,16 @@ struct RenderRect {
     y: i64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct StrictTextPoint {
-    x: f64,
-    y: f64,
-}
+type StrictTextPoint = (RasterCoord, RasterCoord);
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct StrictTextSegment {
-    end: StrictTextPoint,
-    start: StrictTextPoint,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 struct StrictTextRenderPaths {
     command_count: usize,
     draw_glyph_count: usize,
     glyph_count: usize,
-    segments: Vec<StrictTextSegment>,
+    path: RasterPath,
 }
 
 const FIXED_26_6_SCALE: i64 = 64;
-const QUADRATIC_FLATTENING_STEPS: u32 = 16;
-const CUBIC_FLATTENING_STEPS: u32 = 24;
-
 impl RenderRect {
     fn from_node(node: &geordi_ir::GeordiNode) -> Result<Self, GeordiRenderError> {
         let props = node
@@ -1031,7 +1031,7 @@ fn fixed_to_canvas_dimension(value: i64) -> Result<usize, GeordiStrictTextRender
         return Err(GeordiStrictTextRenderError::coordinate());
     }
 
-    usize::try_from((value + FIXED_26_6_SCALE - 1) / FIXED_26_6_SCALE)
+    usize::try_from(value / FIXED_26_6_SCALE + i64::from(value % FIXED_26_6_SCALE != 0))
         .map_err(|_error| GeordiStrictTextRenderError::buffer_size())
 }
 
@@ -1067,7 +1067,7 @@ fn build_strict_text_render_paths(
         command_count: 0,
         draw_glyph_count: 0,
         glyph_count: 0,
-        segments: Vec::new(),
+        path: RasterPath::new(),
     };
 
     for run in &fixture.glyph_runs {
@@ -1082,16 +1082,15 @@ fn build_strict_text_render_paths(
 
             paths.draw_glyph_count += 1;
             paths.command_count += evidence_glyph.commands.len();
-            append_strict_text_glyph_segments(&mut paths.segments, run, glyph, evidence_glyph)?;
+            append_strict_text_glyph(&mut paths.path, glyph, evidence_glyph)?;
         }
     }
 
     Ok(paths)
 }
 
-fn append_strict_text_glyph_segments(
-    segments: &mut Vec<StrictTextSegment>,
-    run: &GeordiGlyphRun,
+fn append_strict_text_glyph(
+    path: &mut RasterPath,
     positioned_glyph: &GeordiPositionedGlyph,
     evidence_glyph: &GeordiStrictTextOutlineEvidenceGlyph,
 ) -> Result<(), GeordiStrictTextRenderError> {
@@ -1103,78 +1102,27 @@ fn append_strict_text_glyph_segments(
         .y
         .checked_add(positioned_glyph.y_offset)
         .ok_or_else(GeordiStrictTextRenderError::coordinate)?;
-    let mut current = None;
-    let mut contour_start = None;
-
-    if run.font_id.is_empty() {
-        return Ok(());
-    }
-
     for command in &evidence_glyph.commands {
+        let point = |x, y| command_point(command, origin_x, origin_y, x, y);
         match command.op.as_str() {
             "moveTo" => {
-                let point = command_end_point(command, origin_x, origin_y)?;
-                current = Some(point);
-                contour_start = Some(point);
+                let (x, y) = point("x", "y")?;
+                path.move_to(x, y);
             }
             "lineTo" => {
-                let start = current
-                    .ok_or_else(|| GeordiStrictTextRenderError::command_field(&command.op, "x"))?;
-                let end = command_end_point(command, origin_x, origin_y)?;
-                segments.push(StrictTextSegment { end, start });
-                current = Some(end);
+                let (x, y) = point("x", "y")?;
+                path.line_to(x, y);
             }
-            "quadTo" => {
-                let start = current
-                    .ok_or_else(|| GeordiStrictTextRenderError::command_field(&command.op, "x"))?;
-                let control = command_control_point(command, origin_x, origin_y, "cx", "cy")?;
-                let end = command_end_point(command, origin_x, origin_y)?;
-                append_quadratic_segments(segments, start, control, end);
-                current = Some(end);
-            }
+            "quadTo" => path.quad_to(point("cx", "cy")?, point("x", "y")?),
             "cubicTo" => {
-                let start = current
-                    .ok_or_else(|| GeordiStrictTextRenderError::command_field(&command.op, "x"))?;
-                let control_1 = command_control_point(command, origin_x, origin_y, "cx1", "cy1")?;
-                let control_2 = command_control_point(command, origin_x, origin_y, "cx2", "cy2")?;
-                let end = command_end_point(command, origin_x, origin_y)?;
-                append_cubic_segments(segments, start, control_1, control_2, end);
-                current = Some(end);
+                path.cubic_to(point("cx1", "cy1")?, point("cx2", "cy2")?, point("x", "y")?);
             }
-            "closePath" => {
-                let start = current
-                    .ok_or_else(|| GeordiStrictTextRenderError::command_field(&command.op, "op"))?;
-                let end = contour_start
-                    .ok_or_else(|| GeordiStrictTextRenderError::command_field(&command.op, "op"))?;
-                if start != end {
-                    segments.push(StrictTextSegment { end, start });
-                }
-                current = None;
-                contour_start = None;
-            }
+            "closePath" => path.close(),
             op => return Err(GeordiStrictTextRenderError::unsupported_command(op)),
         }
     }
 
     Ok(())
-}
-
-fn command_end_point(
-    command: &GeordiStrictTextOutlineCommand,
-    origin_x: i64,
-    origin_y: i64,
-) -> Result<StrictTextPoint, GeordiStrictTextRenderError> {
-    command_point(command, origin_x, origin_y, "x", "y")
-}
-
-fn command_control_point(
-    command: &GeordiStrictTextOutlineCommand,
-    origin_x: i64,
-    origin_y: i64,
-    x_field: &'static str,
-    y_field: &'static str,
-) -> Result<StrictTextPoint, GeordiStrictTextRenderError> {
-    command_point(command, origin_x, origin_y, x_field, y_field)
 }
 
 fn command_point(
@@ -1187,17 +1135,14 @@ fn command_point(
     let x = command_coordinate(command, origin_x, x_field)?;
     let y = command_coordinate(command, origin_y, y_field)?;
 
-    Ok(StrictTextPoint {
-        x: fixed_to_f64(x)?,
-        y: fixed_to_f64(y)?,
-    })
+    Ok((x, y))
 }
 
 fn command_coordinate(
     command: &GeordiStrictTextOutlineCommand,
     origin: i64,
     field: &'static str,
-) -> Result<i64, GeordiStrictTextRenderError> {
+) -> Result<RasterCoord, GeordiStrictTextRenderError> {
     let value = match field {
         "x" => command.x,
         "y" => command.y,
@@ -1216,160 +1161,17 @@ fn command_coordinate(
     }
     .ok_or_else(|| GeordiStrictTextRenderError::command_field(&command.op, field))?;
 
-    origin
+    let positioned = origin
         .checked_add(value)
-        .ok_or_else(GeordiStrictTextRenderError::coordinate)
+        .ok_or_else(GeordiStrictTextRenderError::coordinate)?;
+    raster_coord_from_26_6(positioned)
 }
 
-fn fixed_to_f64(value: i64) -> Result<f64, GeordiStrictTextRenderError> {
-    value
-        .to_string()
-        .parse::<f64>()
-        .map(|parsed| parsed / fixed_scale_f64())
-        .map_err(|_error| GeordiStrictTextRenderError::coordinate())
-}
-
-const fn fixed_scale_f64() -> f64 {
-    64.0
-}
-
-fn append_quadratic_segments(
-    segments: &mut Vec<StrictTextSegment>,
-    start: StrictTextPoint,
-    control: StrictTextPoint,
-    end: StrictTextPoint,
-) {
-    let mut previous = start;
-    for step in 1..=QUADRATIC_FLATTENING_STEPS {
-        let point = quadratic_point(
-            start,
-            control,
-            end,
-            f64::from(step) / f64::from(QUADRATIC_FLATTENING_STEPS),
-        );
-        segments.push(StrictTextSegment {
-            end: point,
-            start: previous,
-        });
-        previous = point;
-    }
-}
-
-fn append_cubic_segments(
-    segments: &mut Vec<StrictTextSegment>,
-    start: StrictTextPoint,
-    control_1: StrictTextPoint,
-    control_2: StrictTextPoint,
-    end: StrictTextPoint,
-) {
-    let mut previous = start;
-    for step in 1..=CUBIC_FLATTENING_STEPS {
-        let point = cubic_point(
-            start,
-            control_1,
-            control_2,
-            end,
-            f64::from(step) / f64::from(CUBIC_FLATTENING_STEPS),
-        );
-        segments.push(StrictTextSegment {
-            end: point,
-            start: previous,
-        });
-        previous = point;
-    }
-}
-
-fn quadratic_point(
-    start: StrictTextPoint,
-    control: StrictTextPoint,
-    end: StrictTextPoint,
-    t: f64,
-) -> StrictTextPoint {
-    let inverse = 1.0 - t;
-    StrictTextPoint {
-        x: inverse.mul_add(
-            inverse * start.x,
-            (2.0 * inverse * t).mul_add(control.x, t * t * end.x),
-        ),
-        y: inverse.mul_add(
-            inverse * start.y,
-            (2.0 * inverse * t).mul_add(control.y, t * t * end.y),
-        ),
-    }
-}
-
-fn cubic_point(
-    start: StrictTextPoint,
-    control_1: StrictTextPoint,
-    control_2: StrictTextPoint,
-    end: StrictTextPoint,
-    t: f64,
-) -> StrictTextPoint {
-    let inverse = 1.0 - t;
-    StrictTextPoint {
-        x: (inverse * inverse * inverse).mul_add(
-            start.x,
-            (3.0 * inverse * inverse * t).mul_add(
-                control_1.x,
-                (3.0 * inverse * t * t).mul_add(control_2.x, t * t * t * end.x),
-            ),
-        ),
-        y: (inverse * inverse * inverse).mul_add(
-            start.y,
-            (3.0 * inverse * inverse * t).mul_add(
-                control_1.y,
-                (3.0 * inverse * t * t).mul_add(control_2.y, t * t * t * end.y),
-            ),
-        ),
-    }
-}
-
-fn fill_strict_text_paths(
-    image: &mut RenderedImage,
-    segments: &[StrictTextSegment],
-    paint: [u8; 4],
-) -> Result<(), GeordiStrictTextRenderError> {
-    for y in 0..image.height {
-        let sample_y = usize_to_f64(y)?.mul_add(1.0, 0.5);
-        for x in 0..image.width {
-            let sample_x = usize_to_f64(x)?.mul_add(1.0, 0.5);
-            if nonzero_winding(segments, sample_x, sample_y) != 0 {
-                image
-                    .set_pixel(x, y, paint)
-                    .map_err(|_error| GeordiStrictTextRenderError::buffer_size())?;
-            }
-        }
-    }
-
-    Ok(())
-}
-
-fn usize_to_f64(value: usize) -> Result<f64, GeordiStrictTextRenderError> {
-    u32::try_from(value)
-        .map(f64::from)
-        .map_err(|_error| GeordiStrictTextRenderError::buffer_size())
-}
-
-fn nonzero_winding(segments: &[StrictTextSegment], sample_x: f64, sample_y: f64) -> i64 {
-    let mut winding = 0_i64;
-
-    for segment in segments {
-        let start = segment.start;
-        let end = segment.end;
-        if (start.y <= sample_y && end.y > sample_y) || (start.y > sample_y && end.y <= sample_y) {
-            let intersect_x =
-                (sample_y - start.y).mul_add((end.x - start.x) / (end.y - start.y), start.x);
-            if intersect_x > sample_x {
-                if end.y > start.y {
-                    winding += 1;
-                } else {
-                    winding -= 1;
-                }
-            }
-        }
-    }
-
-    winding
+fn raster_coord_from_26_6(positioned: i64) -> Result<RasterCoord, GeordiStrictTextRenderError> {
+    // Widen before shifting so every out-of-profile coordinate is refused.
+    i32::try_from(i128::from(positioned) << 2)
+        .map(RasterCoord::from_raw)
+        .map_err(|_| GeordiStrictTextRenderError::coordinate())
 }
 
 fn scene_dimension_to_usize(value: f64) -> Result<usize, GeordiRenderError> {
@@ -1663,6 +1465,26 @@ mod tests {
         assert_eq!(image.pixel_at(0, 0), Some([255, 0, 0, 255]));
         assert_eq!(image.pixel_at(1, 0), Some([0, 0, 255, 255]));
         Ok(())
+    }
+
+    #[test]
+    fn strict_text_coordinates_are_exact_or_refused() {
+        for (value, raw) in [
+            (-536_870_912, i32::MIN),
+            (-1, -4),
+            (1, 4),
+            (536_870_911, i32::MAX - 3),
+        ] {
+            assert_eq!(
+                super::raster_coord_from_26_6(value)
+                    .map(super::RasterCoord::raw)
+                    .ok(),
+                Some(raw)
+            );
+        }
+        for value in [i64::MIN, -536_870_913, 536_870_912, i64::MAX] {
+            assert!(super::raster_coord_from_26_6(value).is_err());
+        }
     }
 
     #[test]

@@ -188,7 +188,13 @@ impl Frame {
     /// # Errors
     /// Returns an error if the clipped span cannot be addressed.
     pub fn fill_polygon(&mut self, vertices: &[Point], paint: [u8; 4]) -> Result<(), FrameError> {
-        self.fill_contours(core::iter::once(vertices), FillRule::NonZero, paint)
+        coverage_spans(
+            core::iter::once(vertices),
+            self.width(),
+            self.height(),
+            FillRule::NonZero,
+            |row, x, span| self.blend_span(row, x, span, paint),
+        )
     }
 
     /// Fills the combined interior of all path contours using the selected rule.
@@ -206,7 +212,9 @@ impl Frame {
             self.fill_opaque([paint[0], paint[1], paint[2]]);
             return Ok(());
         }
-        self.fill_contours(path.contours(), rule, paint)
+        path.coverage_spans(self.width(), self.height(), rule, |row, x, span| {
+            self.blend_span(row, x, span, paint)
+        })
     }
 
     fn is_full_frame_rectangle(&self, path: &Path) -> bool {
@@ -227,62 +235,78 @@ impl Frame {
             && d.0 == a.0
             && d.1 == c.1
     }
+}
 
-    fn fill_contours<'a>(
-        &mut self,
-        contours: impl Iterator<Item = &'a [Point]> + Clone,
+impl Path {
+    /// Visits each clipped coverage span, in row order.
+    ///
+    /// # Errors
+    /// Returns a raster error or the first error reported by the span consumer.
+    pub fn coverage_spans(
+        &self,
+        width: usize,
+        height: usize,
         rule: FillRule,
-        paint: [u8; 4],
+        visit: impl FnMut(usize, usize, &[u8]) -> Result<(), FrameError>,
     ) -> Result<(), FrameError> {
-        let contours = contours.filter(|vertices| vertices.len() >= 3);
-        let points = contours.clone().flatten();
-        let (first, end) = bounds(points.clone().map(|p| p.0.raw()), self.width());
-        let (top, bottom) = bounds(points.map(|p| p.1.raw()), self.height());
-        if first >= end || top >= bottom {
-            return Ok(());
-        }
-        let edges: Vec<_> = contours
-            .flat_map(|vertices| {
-                vertices
-                    .iter()
-                    .copied()
-                    .zip(vertices.iter().copied().cycle().skip(1))
-                    .filter_map(|(a, b)| Edge::new(a, b))
-            })
-            .collect();
-        let width = usize::try_from(end - first).map_err(|_| FrameError::BufferTooLarge)?;
-        let mut cells = vec![Cell::default(); width];
-        let mut bytes = vec![0; width];
-        for row in top..bottom {
-            cells.fill(Cell::default());
-            let y = row * 256;
-            let active: Vec<_> = edges
-                .iter()
-                .filter(|edge| edge.top < y + 256 && y < edge.bottom)
-                .collect();
-            let cuts = band_cuts(&active, y, first, end);
-            for band in cuts.windows(2) {
-                accumulate_band(&active, &band[0], &band[1], first, &mut cells, rule);
-            }
-            let mut cover = Fraction::zero();
-            for (byte, cell) in bytes.iter_mut().zip(&cells) {
-                cover += &cell.cover;
-                let area = &cover * integer(256) + &cell.area;
-                let value = (area * integer(255) + integer(32768)) / integer(65536);
-                *byte = value
-                    .to_integer()
-                    .to_u8()
-                    .ok_or(FrameError::SpanOutOfBounds)?;
-            }
-            self.blend_span(
-                usize::try_from(row).map_err(|_| FrameError::SpanOutOfBounds)?,
-                usize::try_from(first).map_err(|_| FrameError::SpanOutOfBounds)?,
-                &bytes,
-                paint,
-            )?;
-        }
-        Ok(())
+        coverage_spans(self.contours(), width, height, rule, visit)
     }
+}
+
+fn coverage_spans<'a>(
+    contours: impl Iterator<Item = &'a [Point]> + Clone,
+    width: usize,
+    height: usize,
+    rule: FillRule,
+    mut visit: impl FnMut(usize, usize, &[u8]) -> Result<(), FrameError>,
+) -> Result<(), FrameError> {
+    let contours = contours.filter(|vertices| vertices.len() >= 3);
+    let points = contours.clone().flatten();
+    let (first, end) = bounds(points.clone().map(|p| p.0.raw()), width);
+    let (top, bottom) = bounds(points.map(|p| p.1.raw()), height);
+    if first >= end || top >= bottom {
+        return Ok(());
+    }
+    let edges: Vec<_> = contours
+        .flat_map(|vertices| {
+            vertices
+                .iter()
+                .copied()
+                .zip(vertices.iter().copied().cycle().skip(1))
+                .filter_map(|(a, b)| Edge::new(a, b))
+        })
+        .collect();
+    let width = usize::try_from(end - first).map_err(|_| FrameError::BufferTooLarge)?;
+    let mut cells = vec![Cell::default(); width];
+    let mut bytes = vec![0; width];
+    for row in top..bottom {
+        cells.fill(Cell::default());
+        let y = row * 256;
+        let active: Vec<_> = edges
+            .iter()
+            .filter(|edge| edge.top < y + 256 && y < edge.bottom)
+            .collect();
+        let cuts = band_cuts(&active, y, first, end);
+        for band in cuts.windows(2) {
+            accumulate_band(&active, &band[0], &band[1], first, &mut cells, rule);
+        }
+        let mut cover = Fraction::zero();
+        for (byte, cell) in bytes.iter_mut().zip(&cells) {
+            cover += &cell.cover;
+            let area = &cover * integer(256) + &cell.area;
+            let value = (area * integer(255) + integer(32768)) / integer(65536);
+            *byte = value
+                .to_integer()
+                .to_u8()
+                .ok_or(FrameError::SpanOutOfBounds)?;
+        }
+        visit(
+            usize::try_from(row).map_err(|_| FrameError::SpanOutOfBounds)?,
+            usize::try_from(first).map_err(|_| FrameError::SpanOutOfBounds)?,
+            &bytes,
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

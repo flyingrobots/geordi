@@ -299,8 +299,8 @@ probePolicyHash=sha256:af60398eef0c062a86b9ca0bffe32b782a629254177bfc2cebe3f97a2
 boundsSource=fixture-glyph-origins-plus-outline-evidence-bounds-floor-ceil-inclusive/1
 allowedNonblankBounds=2,13..176,48
 canvas=192x64
-nonblankPixels=2092
-nonblankBounds=2,13..175,47
+nonblankPixels=2698
+nonblankBounds=2,13..176,48
 bounds=passed
 probe=text-background-top expected=transparent tolerance=alpha-zero x=100 y=5 rgba=0,0,0,0
 probe=text-g-fill-top expected=fill tolerance=exact-fill-rgba x=12 y=15 rgba=17,24,39,255
