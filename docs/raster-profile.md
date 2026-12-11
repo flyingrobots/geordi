@@ -175,3 +175,27 @@ direction. Keep a change of direction at a foldback. Fewer than two distinct poi
 an empty path. The minimum positive width is one raw unit (1/256 pixel). Subpixel
 geometry can collapse during corner rounding or produce zero coverage in an individual
 pixel. Negative widths and corners outside signed Q24.8 return an error.
+
+## Shape builders
+
+`Path::rect(x, y, width, height)` starts at the top left, traverses the top,
+right, bottom and left edges, and closes the contour. A zero width or height
+returns an empty path. Negative dimensions return `ShapeError::NegativeSize`,
+including when the other dimension is zero.
+
+`Path::circle(cx, cy, radius)` describes four cubic Bézier quarters at the
+default path tolerance. Start at the right cardinal point and visit the bottom,
+left, top, and right cardinal points in order. For each quarter, displace the
+first control from the start along its tangent and the second control from
+the end against its tangent. Both displacements use the same raw magnitude
+`k = floor((radius_raw × 36195 + 32768) / 65536)`; apply the sign after
+rounding. The product fits a signed 64-bit intermediate for every valid radius.
+Close the contour after flattening the four cubics with the Bézier law above.
+
+A zero radius returns an empty path and a negative radius returns
+`ShapeError::NegativeSize`. Both builders reject a nonempty shape whose
+extrema exceed signed Q24.8 with `ShapeError::CoordinateOverflow`. Clipping
+to the frame happens during fill. Reflecting a fractional circle center
+across a frame axis reflects the coverage mask to within one coverage byte;
+the flattening law rounds midpoint ties toward positive infinity on both
+sides of the axis.
