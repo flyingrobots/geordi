@@ -53,7 +53,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install chromium firefox webkit
-          pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browser --grep @frame-hash
+          pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browser:canonical
 
       - name: Upload macOS chromium comparison
         if: ${{ failure() && hashFiles('target/frame-evidence/chromium/**/*.rgba') != '' }}

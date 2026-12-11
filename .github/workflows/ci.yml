@@ -138,7 +138,7 @@ jobs:
         if: ${{ failure() && steps.native_frames.outcome == 'failure' && hashFiles('target/frame-evidence/native/*.rgba') != '' }}
         run: |
           pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install --with-deps chromium firefox webkit
-          pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browser --grep 'the rectangle canvas has the shared canonical frame hash|strict text (geordi|text-0123) reproduces the native frame'
+          pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browser:canonical
 
       - name: Upload native frame evidence
         if: ${{ failure() && hashFiles('target/frame-evidence/native/*.rgba') != '' }}
