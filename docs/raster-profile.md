@@ -111,7 +111,8 @@ magnitude down. An odd `k` rounds it up except at an exact negative tie, identif
 `k²s = n²`. Use signed 64-bit segment differences and widened squared quantities to
 support endpoints at opposite ends of the coordinate range.
 
-Skip repeated consecutive points. Less than two distinct points or a zero width yields
+Skip repeated consecutive points and combine collinear segments that continue in the same
+direction. Keep a change of direction at a foldback. Fewer than two distinct points or a zero width yields
 an empty path. The minimum positive width is one raw unit (1/256 pixel). Subpixel
 geometry can collapse during corner rounding or produce zero coverage in an individual
 pixel. Negative widths and corners outside signed Q24.8 return an error.

@@ -38,18 +38,22 @@ struct Segment {
 }
 
 impl Segment {
-    fn new(start: Point, end: Point) -> Option<Self> {
+    fn new(start: Point, end: Point) -> Self {
         let dx = i64::from(end.0.raw()) - i64::from(start.0.raw());
         let dy = i64::from(end.1.raw()) - i64::from(start.1.raw());
         let squared_length =
             u128::from(dx.unsigned_abs()).pow(2) + u128::from(dy.unsigned_abs()).pow(2);
-        (squared_length != 0).then_some(Self {
+        Self {
             start,
             end,
             dx,
             dy,
             squared_length,
-        })
+        }
+    }
+
+    const fn cross(self, next: Self) -> i128 {
+        (self.dx as i128) * (next.dy as i128) - (self.dy as i128) * (next.dx as i128)
     }
 
     fn corner(self, p: Point, width: i32, tangent: i64, normal: i64) -> Result<Point, StrokeError> {
@@ -105,10 +109,18 @@ pub fn stroke_polyline(
     }
     let mut segments = points
         .windows(2)
-        .filter_map(|pair| Segment::new(pair[0], pair[1]))
+        .filter(|pair| pair[0] != pair[1])
+        .map(|pair| Segment::new(pair[0], pair[1]))
         .peekable();
     let mut previous: Option<Segment> = None;
-    while let Some(segment) = segments.next() {
+    while let Some(mut segment) = segments.next() {
+        while let Some(next) = segments.next_if(|next| {
+            segment.cross(*next) == 0
+                && segment.dx.signum() == next.dx.signum()
+                && segment.dy.signum() == next.dy.signum()
+        }) {
+            segment = Segment::new(segment.start, next.end);
+        }
         let start_extension = -i64::from(cap == Cap::Square && previous.is_none());
         let end_extension = i64::from(cap == Cap::Square && segments.peek().is_none());
         let a = segment.corner(segment.start, width, start_extension, 1)?;
@@ -136,8 +148,7 @@ fn add_bevel(
     next: Segment,
     width: i32,
 ) -> Result<(), StrokeError> {
-    let cross = i128::from(previous.dx) * i128::from(next.dy)
-        - i128::from(previous.dy) * i128::from(next.dx);
+    let cross = previous.cross(next);
     if cross == 0 {
         return Ok(());
     }

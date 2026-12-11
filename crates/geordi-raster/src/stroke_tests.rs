@@ -174,3 +174,43 @@ fn seeded_staircase_areas_match_length_times_width_with_bevel_cuts() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn same_direction_subdivisions_emit_one_rectangle_but_reversals_remain()
+-> Result<(), crate::StrokeError> {
+    let mut points: Vec<_> = (0..=1000).map(|n| (coord(3 * n), coord(4 * n))).collect();
+    let path = stroke_polyline(&points, coord(256), Cap::Square, Join::Bevel)?;
+    assert_eq!(path.contours().count(), 1);
+    points.push((coord(0), coord(0)));
+    let folded = stroke_polyline(&points, coord(256), Cap::Square, Join::Bevel)?;
+    assert_eq!(folded.contours().count(), 2);
+    Ok(())
+}
+
+#[test]
+fn diagonal_square_cap_rounds_the_combined_offset_once() -> Result<(), crate::StrokeError> {
+    let points = [(coord(0), coord(0)), (coord(3), coord(4))];
+    let path = stroke_polyline(&points, coord(2), Cap::Square, Join::Bevel)?;
+    let corners: Vec<_> = path
+        .contours()
+        .flatten()
+        .map(|(x, y)| (x.raw(), y.raw()))
+        .collect();
+    assert_eq!(corners, [(-1, 0), (0, -1), (4, 4), (3, 5)]);
+    Ok(())
+}
+
+#[test]
+fn near_foldbacks_fill_the_union_in_either_traversal_order() -> Result<(), &'static str> {
+    // Rational polygon clipping and inclusion-exclusion of the two rectangles and bevel.
+    let a = (128, 256);
+    let b = (640, 256);
+    for (c, expected) in [
+        ((128, 257), [96, 191, 96, 96, 192, 96, 0, 0, 0]),
+        ((128, 259), [96, 191, 96, 97, 193, 96, 0, 0, 0]),
+    ] {
+        assert_eq!(coverage(&[a, b, c], 384, Cap::Butt)?, expected);
+        assert_eq!(coverage(&[c, b, a], 384, Cap::Butt)?, expected);
+    }
+    Ok(())
+}
