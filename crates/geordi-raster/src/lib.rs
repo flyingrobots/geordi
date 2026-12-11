@@ -8,6 +8,7 @@
 
 extern crate alloc;
 
+mod coverage;
 mod frame;
 pub use frame::{Frame, FrameError};
 

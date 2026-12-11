@@ -1,0 +1,191 @@
+//! Exact signed-area scan conversion of a single closed polygon.
+use crate::{Frame, FrameError, RasterCoord};
+use alloc::{vec, vec::Vec};
+use core::cmp::{max, min};
+use num_rational::BigRational as Fraction;
+use num_traits::{ToPrimitive, Zero};
+
+type Point = (RasterCoord, RasterCoord);
+
+fn integer(n: i64) -> Fraction {
+    Fraction::from_integer(n.into())
+}
+
+struct Edge {
+    bottom: i64,
+    top: i64,
+    slope: Fraction,
+    intercept: Fraction,
+    winding: i32,
+}
+
+impl Edge {
+    fn new((x0, y0): Point, (x1, y1): Point) -> Option<Self> {
+        let (y0, y1) = (i64::from(y0.raw()), i64::from(y1.raw()));
+        let dy = y1 - y0;
+        if dy == 0 {
+            return None;
+        }
+        let dx = i64::from(x1.raw()) - i64::from(x0.raw());
+        let slope = Fraction::new(dx.into(), dy.into());
+        let intercept = integer(i64::from(x0.raw())) - &slope * integer(y0);
+        Some(Self {
+            top: y0.min(y1),
+            bottom: y0.max(y1),
+            slope,
+            intercept,
+            winding: if dy > 0 { 1 } else { -1 },
+        })
+    }
+
+    fn x(&self, y: &Fraction) -> Fraction {
+        &self.slope * y + &self.intercept
+    }
+}
+
+// Integral of max(x(y) - side, 0) divided by the band's height.
+// When the edge crosses the side, its positive portion forms a triangle.
+fn mean_positive(lo: &Fraction, hi: &Fraction, side: &Fraction) -> Fraction {
+    if lo >= side {
+        (lo + hi) / integer(2) - side
+    } else if hi <= side {
+        Fraction::zero()
+    } else {
+        let positive = hi - side;
+        &positive * &positive / ((hi - lo) * integer(2))
+    }
+}
+
+fn add_boundary(cells: &mut [Fraction], first: i64, x0: &Fraction, x1: &Fraction, dy: &Fraction) {
+    let (lo, hi) = (min(x0, x1), max(x0, x1));
+    // The difference of two positive parts is x clamped to the pixel width.
+    let mut left = mean_positive(lo, hi, &integer(first * 256));
+    for (column, cell) in (first + 1..).zip(cells) {
+        let right = mean_positive(lo, hi, &integer(column * 256));
+        *cell += (&left - &right) * dy;
+        left = right;
+    }
+}
+
+fn band_cuts(active: &[&Edge], top: i64) -> Vec<Fraction> {
+    let bottom = top + 256;
+    let mut cuts = vec![integer(top), integer(bottom)];
+    for (index, edge) in active.iter().enumerate() {
+        for y in [edge.top, edge.bottom] {
+            if top < y && y < bottom {
+                cuts.push(integer(y));
+            }
+        }
+        for other in &active[..index] {
+            if edge.slope == other.slope {
+                continue;
+            }
+            let start = integer(top.max(edge.top).max(other.top));
+            let end = integer(bottom.min(edge.bottom).min(other.bottom));
+            let y = (&other.intercept - &edge.intercept) / (&edge.slope - &other.slope);
+            if start < y && y < end {
+                cuts.push(y);
+            }
+        }
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts
+}
+
+fn accumulate_band(
+    active: &[&Edge],
+    top: &Fraction,
+    bottom: &Fraction,
+    first: i64,
+    cells: &mut [Fraction],
+) {
+    let middle = (top + bottom) / integer(2);
+    let mut crossings: Vec<_> = active
+        .iter()
+        .filter(|edge| integer(edge.top) < middle && middle < integer(edge.bottom))
+        .map(|edge| (edge.x(&middle), *edge))
+        .collect();
+    crossings.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+    let height = bottom - top;
+    let mut winding = 0_i64;
+    for (_, edge) in crossings {
+        let previous = winding;
+        winding += i64::from(edge.winding);
+        if (previous == 0) != (winding == 0) {
+            let dy = if previous == 0 {
+                -&height
+            } else {
+                height.clone()
+            };
+            add_boundary(cells, first, &edge.x(top), &edge.x(bottom), &dy);
+        }
+    }
+}
+
+fn bounds(coords: impl Iterator<Item = i32>, limit: usize) -> (i64, i64) {
+    let (lo, hi) = coords.fold((i32::MAX, i32::MIN), |(lo, hi), c| (lo.min(c), hi.max(c)));
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    (
+        (i64::from(lo) / 256).clamp(0, limit),
+        ((i64::from(hi) + 255) / 256).clamp(0, limit),
+    )
+}
+
+impl Frame {
+    /// Fills a closed contour of line segments with exact nonzero-winding coverage.
+    ///
+    /// The final vertex connects to the first. Coordinates outside the frame are clipped.
+    ///
+    /// # Errors
+    /// Returns an error if the clipped span cannot be addressed.
+    pub fn fill_polygon(&mut self, vertices: &[Point], paint: [u8; 4]) -> Result<(), FrameError> {
+        if vertices.len() < 3 {
+            return Ok(());
+        }
+        let (first, end) = bounds(vertices.iter().map(|p| p.0.raw()), self.width());
+        let (top, bottom) = bounds(vertices.iter().map(|p| p.1.raw()), self.height());
+        if first >= end || top >= bottom {
+            return Ok(());
+        }
+        let edges: Vec<_> = vertices
+            .iter()
+            .copied()
+            .zip(vertices.iter().copied().cycle().skip(1))
+            .filter_map(|(a, b)| Edge::new(a, b))
+            .collect();
+        let width = usize::try_from(end - first).map_err(|_| FrameError::BufferTooLarge)?;
+        let mut cells = vec![Fraction::zero(); width];
+        let mut bytes = vec![0; width];
+        for row in top..bottom {
+            cells.fill(Fraction::zero());
+            let y = row * 256;
+            let active: Vec<_> = edges
+                .iter()
+                .filter(|edge| edge.top < y + 256 && y < edge.bottom)
+                .collect();
+            let cuts = band_cuts(&active, y);
+            for band in cuts.windows(2) {
+                accumulate_band(&active, &band[0], &band[1], first, &mut cells);
+            }
+            for (byte, area) in bytes.iter_mut().zip(&cells) {
+                let value = (area * integer(255) + integer(32768)) / integer(65536);
+                *byte = value
+                    .to_integer()
+                    .to_u8()
+                    .ok_or(FrameError::SpanOutOfBounds)?;
+            }
+            self.blend_span(
+                usize::try_from(row).map_err(|_| FrameError::SpanOutOfBounds)?,
+                usize::try_from(first).map_err(|_| FrameError::SpanOutOfBounds)?,
+                &bytes,
+                paint,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "polygon_tests.rs"]
+mod tests;
