@@ -128,7 +128,9 @@ export function extractNodes(
       }
     }
 
-    for (const [property, value] of Object.entries({ x, y, width, height })) {
+    const geometry = { x, y, width, height };
+    for (const property of ['x', 'y', 'width', 'height'] as const) {
+      const value = geometry[property];
       if (value === undefined || !props || !Object.hasOwn(props, property) || props[property] === value) continue;
       const nodeId = id ?? deterministicId('node', scene.typeName, field.name.value);
       diagnostics.push({
