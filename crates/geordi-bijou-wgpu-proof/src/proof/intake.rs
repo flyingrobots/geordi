@@ -376,20 +376,19 @@ fn canonical_id_at<'a>(value: &'a Value, path: &str) -> Result<&'a str, ProofErr
     }
 }
 
-fn unique_ids_at<'a>(value: &'a Value, path: &str) -> Result<Vec<&'a str>, ProofError> {
-    let mut ids: Vec<&str> = Vec::new();
-    for (index, item) in array_at(value, path, INVALID)?.iter().enumerate() {
+fn unique_ids_at<'a>(items: &'a [Value], path: &str) -> Result<BTreeSet<&'a str>, ProofError> {
+    let mut ids = BTreeSet::new();
+    for (index, item) in items.iter().enumerate() {
         let item_path = format!("{path}[{index}]");
         let id = canonical_id_at(item, &item_path)?;
-        if ids.contains(&id) {
+        if !ids.insert(id) {
             return fail(INVALID, item_path, "duplicate id");
         }
-        ids.push(id);
     }
     Ok(ids)
 }
 
-fn scene_at(value: &Value, cell_count: usize) -> Result<Vec<&str>, ProofError> {
+fn scene_at(value: &Value, cell_count: usize) -> Result<BTreeSet<&str>, ProofError> {
     let fields = ["sceneVersion", "sceneHash", "nodeIds", "cellNodeIds"];
     let record = object_at(value, "$.scene", &fields, INVALID)?;
     literal_at(
@@ -405,7 +404,8 @@ fn scene_at(value: &Value, cell_count: usize) -> Result<Vec<&str>, ProofError> {
             "expected a lowercase SHA-256 digest",
         );
     }
-    let node_ids = unique_ids_at(&record["nodeIds"], "$.scene.nodeIds")?;
+    let items = array_at(&record["nodeIds"], "$.scene.nodeIds", INVALID)?;
+    let node_ids = unique_ids_at(items, "$.scene.nodeIds")?;
     if node_ids.is_empty() {
         return fail(INVALID, "$.scene.nodeIds", "cannot be empty");
     }
@@ -417,25 +417,33 @@ fn scene_at(value: &Value, cell_count: usize) -> Result<Vec<&str>, ProofError> {
             format!("expected {cell_count} cell owners"),
         );
     }
-    let known: BTreeSet<&str> = node_ids.iter().copied().collect();
     for (index, owner) in owners.iter().enumerate() {
         let path = format!("$.scene.cellNodeIds[{index}]");
-        if !known.contains(canonical_id_at(owner, &path)?) {
+        if !node_ids.contains(canonical_id_at(owner, &path)?) {
             return fail(INVALID, path, "owner is not a declared node");
         }
     }
     Ok(node_ids)
 }
 
-fn focus_at(value: &Value, node_ids: &[&str]) -> Result<(), ProofError> {
+fn focus_at(value: &Value, node_ids: &BTreeSet<&str>) -> Result<(), ProofError> {
     let record = object_at(
         value,
         "$.focus",
         &["focusedNodeId", "focusableNodeIds"],
         INVALID,
     )?;
-    let focusable = unique_ids_at(&record["focusableNodeIds"], "$.focus.focusableNodeIds")?;
-    if let Some(index) = focusable.iter().position(|id| !node_ids.contains(id)) {
+    let items = array_at(
+        &record["focusableNodeIds"],
+        "$.focus.focusableNodeIds",
+        INVALID,
+    )?;
+    let focusable = unique_ids_at(items, "$.focus.focusableNodeIds")?;
+    // Diagnose invalid membership in input order after validating uniqueness.
+    if let Some(index) = items
+        .iter()
+        .position(|item| !item.as_str().is_some_and(|id| node_ids.contains(id)))
+    {
         return fail(
             INVALID,
             format!("$.focus.focusableNodeIds[{index}]"),
