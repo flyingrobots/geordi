@@ -4,15 +4,23 @@ Run local builds and tests through `scripts/dev`. It copies the current worktree
 shared Rust and Node image and keeps build outputs in runner-managed volumes. Install the
 [shared runner](https://github.com/flyingrobots/devcontainers) at
 `~/git/devcontainers`, or set `DEVRUN` to its executable path. Build the image with the shared
-repository's `scripts/build-image 1.96.0 rust-dev-node`.
+checkout by running `scripts/build-image 1.96.0` first and then
+`scripts/build-image 1.96.0 rust-dev-node`.
 
 Use `scripts/dev --fetch -- cargo test --locked --workspace` to populate the Rust dependency
 cache and run the workspace tests. Subsequent runs can use `scripts/dev -- cargo test` with
 network access disabled. For JavaScript validation, run the install and gates in the same copy:
 
 ```sh
-scripts/dev --network -- sh -ec 'pnpm install --frozen-lockfile && pnpm build && pnpm test && pnpm lint && pnpm typecheck && pnpm test:docs'
+scripts/dev --network -- sh -ec '
+  export CARGO_HOME=/scratch/cargo-home
+  pnpm install --store-dir /scratch/pnpm-store --frozen-lockfile
+  pnpm build && pnpm test && pnpm lint && pnpm typecheck && pnpm test:docs
+'
 ```
+
+The JavaScript test suite builds Rust research workspaces with independent lockfiles. Its network-enabled
+command uses a run-local Cargo cache in scratch space to fetch those dependencies.
 
 The editor definition in `.devcontainer/devcontainer.json` supplies the wrapper's image tag.
 Keep its Rust version aligned with `rust-toolchain.toml`.
