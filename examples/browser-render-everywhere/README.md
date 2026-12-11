@@ -204,3 +204,9 @@ fail before drawing.
 The bunny mesh path does not extend the pixel-identical rectangle proof. It proves shared asset
 identity, parsed mesh metadata, deterministic sampled-frame metadata, and coarse nonblank drawing in
 the browser canvas.
+
+## Browser raster WASM build
+
+Run `pnpm build:wasm` from the repository root. The command builds the locked release crate, checks its byte size, and copies it to `public/geordi_raster_wasm.wasm` in this harness. Vite serves the standalone module at `/geordi_raster_wasm.wasm`. Browser tests run the build automatically. Git ignores the generated module.
+
+The first release build with pinned Rust 1.96.0 measured 368,410 bytes. The size ceiling is 460,512 bytes, rounded down from 125 percent of that baseline.
