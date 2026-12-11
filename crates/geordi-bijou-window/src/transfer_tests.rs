@@ -48,6 +48,19 @@ fn read_attachment(
     Ok(bytes)
 }
 
+fn read_rgba(device: &Device, queue: &Queue, texture: &Texture) -> Result<Vec<u8>, Box<dyn Error>> {
+    let mut bytes = read_attachment(device, queue, texture)?;
+    if matches!(
+        texture.format(),
+        TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb
+    ) {
+        for pixel in bytes.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+    }
+    Ok(bytes)
+}
+
 #[test]
 #[ignore = "requires a real wgpu adapter"]
 fn paint_golden_and_display_bytes_match_on_unorm_and_srgb() -> TestResult {
@@ -104,21 +117,39 @@ fn paint_golden_and_display_bytes_match_on_unorm_and_srgb() -> TestResult {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        Transfer::new(&device, format, &source).draw(
+        let transfer = Transfer::new(&device, format, &source);
+        transfer.draw(
             &device,
             &queue,
             &dest.create_view(&wgpu::TextureViewDescriptor::default()),
+            (
+                scene.frame.width_cells * scene.frame.cell_px_w,
+                scene.frame.height_cells * scene.frame.cell_px_h,
+            ),
         );
-        let mut bytes = read_attachment(&device, &queue, &dest)?;
-        if matches!(
-            format,
-            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb
-        ) {
-            for pixel in bytes.chunks_exact_mut(4) {
-                pixel.swap(0, 2);
-            }
+        assert_eq!(
+            sha256_hex(&read_rgba(&device, &queue, &dest)?),
+            sha256_hex(&expected),
+            "{format:?}"
+        );
+        // Keep one complete glyph cell. Check actual pixels inside and outside
+        // the clip, including the color transfer on sRGB swapchain formats.
+        transfer.draw(
+            &device,
+            &queue,
+            &dest.create_view(&wgpu::TextureViewDescriptor::default()),
+            (8, 16),
+        );
+        let clipped = read_rgba(&device, &queue, &dest)?;
+        for (i, pixel) in clipped.chunks_exact(4).enumerate() {
+            let (x, y) = (i % 68, i / 68);
+            let expected_pixel = if x < 8 && y < 16 {
+                &rgba[(y * 67 + x) * 4..(y * 67 + x + 1) * 4]
+            } else {
+                &margin
+            };
+            assert_eq!(pixel, expected_pixel, "{format:?} ({x},{y})");
         }
-        assert_eq!(sha256_hex(&bytes), sha256_hex(&expected), "{format:?}");
     }
     Ok(())
 }
