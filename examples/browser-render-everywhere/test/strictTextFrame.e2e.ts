@@ -1,16 +1,17 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { expectCanonicalFrame, goldenFor } from './frameEvidence.js';
+import { expectCanonicalFrame, goldenFor, prepareFrameEvidence } from './frameEvidence.js';
 
 for (const fixture of ['geordi', 'text-0123']) {
-  test(`strict text ${fixture} reproduces the native frame`, { tag: '@frame-hash' }, async ({ page, browserName }, testInfo) => {
+  test(`strict text ${fixture} reproduces the native frame`, async ({ page, browserName }, testInfo) => {
     const id = `render-everywhere:strict-text:${fixture}`;
+    const directory = prepareFrameEvidence(id, browserName, testInfo);
     const golden = goldenFor(id);
     await page.goto(`/?textFixture=${fixture}`);
     await page.getByRole('button', { name: 'Text', exact: true }).click();
     const canvas = page.locator('canvas[data-geordi-strict-text-canvas="true"]');
     await expect(canvas).toBeVisible();
-    await expectCanonicalFrame(canvas, golden, `fixtures/render-everywhere/strict-text/${fixture}.strict-text.geordi.json`, browserName, testInfo);
+    await expectCanonicalFrame(canvas, golden, `fixtures/render-everywhere/strict-text/${fixture}.strict-text.geordi.json`, directory, testInfo);
     const report = page.locator('[data-geordi-strict-text-report]');
     await expect(report).toContainText(`fixtureId=${id} `);
     await expect(report).toContainText(`frameHash=${golden.hash}`);

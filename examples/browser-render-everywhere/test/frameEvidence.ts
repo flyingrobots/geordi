@@ -30,21 +30,26 @@ export function goldenFor(id: string): GoldenFrame {
   throw new MissingGoldenFrameError(id);
 }
 
-export async function expectCanonicalFrame(
-  canvas: Locator,
-  golden: GoldenFrame,
-  fixturePath: string,
-  browserName: string,
-  testInfo: TestInfo,
-): Promise<void> {
-  const root = fileURLToPath(new URL('../../../', import.meta.url));
+export function prepareFrameEvidence(id: string, browserName: string, testInfo: TestInfo): string {
   const { GEORDI_FRAME_EVIDENCE: evidence } = process.env;
-  const directory = evidence ? join(evidence, browserName, encodeURIComponent(golden.id)) : testInfo.outputPath('frame-diff');
+  const directory = evidence ? join(evidence, browserName, encodeURIComponent(id)) : testInfo.outputPath('frame-diff');
   if (evidence) {
     for (const file of ['browser.rgba', 'browser.rgba.json', 'native.rgba', 'native.rgba.json', 'diff.json', 'diff.svg']) {
       rmSync(join(directory, file), { force: true });
     }
   }
+  return directory;
+}
+
+export async function expectCanonicalFrame(
+  canvas: Locator,
+  golden: GoldenFrame,
+  fixturePath: string,
+  directory: string,
+  testInfo: TestInfo,
+): Promise<void> {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const { GEORDI_FRAME_EVIDENCE: evidence } = process.env;
   const nativeMismatch = evidence && join(evidence, 'native', encodeURIComponent(golden.id) + '.rgba');
   await expect(canvas).toHaveAttribute('data-frame-hash', /^sha256:[0-9a-f]{64}$/u);
   const actualHash = await canvas.getAttribute('data-frame-hash');

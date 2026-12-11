@@ -61,7 +61,7 @@ pixels.
 The rectangle demo streams the standalone raster WebAssembly module. The renderer receives the
 fixture's original IR bytes. Its returned straight RGBA8 bytes feed both the canonical frame hash
 and the canvas `putImageData` call. Chromium, Firefox and WebKit compare `data-frame-hash`
-with the shared manifest. Chromium also checks the displayed canvas against the fixture probes and
+with the shared manifest. Each engine checks the returned RGBA bytes against the fixture probes and
 verifies the user-visible module-loading failure.
 
 ## Commands
@@ -78,9 +78,8 @@ Run unit tests:
 pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test
 ```
 
-Install the Playwright engines for the workspace, then run the browser gate. The Chromium project
-runs the full suite. Firefox and WebKit select the tagged `@frame-hash` test. CI runs all three
-on Linux. The WebKit project allows 60 seconds for its test.
+Install the Playwright engines for the workspace, then run the browser gate. Chromium, Firefox, and
+WebKit each run the full suite on Linux CI. WebKit allows 60 seconds per test.
 
 ```bash
 pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere exec playwright install chromium firefox webkit
@@ -89,7 +88,7 @@ pnpm --filter @flyingrobots/geordi-example-browser-render-everywhere test:browse
 
 The Playwright gate compiles `source.gpvue` and routes the page's `fixture.json` and
 `scene.geordi.json` requests to the emitted manifest and scene artifact. It also switches to the
-strict `Text` panel, samples the strict text canvas using the fixture-local probe policy, verifies
+strict `Text` panel, samples the canonical WASM frame bytes using the fixture-local probe policy, verifies
 the rendered nonblank bounds stay inside the evidence-derived allowed bounds, and fails if the
 browser calls Canvas text APIs or `FontFace` while producing the strict text proof. When
 `GEORDI_RENDER_EVERYWHERE_COMPILED_MANIFEST` and `GEORDI_RENDER_EVERYWHERE_COMPILED_SCENE` are set,
@@ -197,8 +196,8 @@ renders the checked-in `scene.geordi.json` artifact directly. The root
 `pnpm test:render-everywhere:gpvue` smoke command compiles GPVue into a temporary fixture directory,
 then routes this browser gate to the emitted manifest and scene artifact.
 
-The rectangle demo presents the WebAssembly framebuffer with Canvas 2D. Its Chromium gate checks
-both the original frame bytes and the pixels displayed by the canvas.
+The rectangle demo presents the WebAssembly framebuffer with Canvas 2D. Each engine samples a copy
+of the original framebuffer and checks that the canvas is visible.
 
 General text rendering is intentionally excluded from this deterministic browser/native proof. The
 browser harness has one strict positioned glyph-run text mode that consumes committed outline
@@ -211,7 +210,7 @@ the browser canvas.
 
 ## Browser raster WASM build
 
-Development, production build and Chromium test commands stage the module automatically. To build
+Development, production build and browser test commands stage the module automatically. To build
 only the module, run `pnpm build:wasm` from the repository root. The command builds the locked release crate, checks its byte size, and copies it to `public/geordi_raster_wasm.wasm` in this harness. Vite serves the standalone module at `/geordi_raster_wasm.wasm`. Browser tests run the build automatically. Git ignores the generated module.
 
 The first release build with pinned Rust 1.96.0 measured 368,410 bytes. The size ceiling is 460,512 bytes, rounded down from 125 percent of that baseline.
