@@ -89,3 +89,37 @@ includes each region where winding is odd, including negative odd values.
 Integrate that region's area within each pixel, round once with the coverage
 formula above, and composite once. Two coincident same-direction contours
 produce a solid interior under nonzero and an empty one under even-odd.
+
+## Quadratic and cubic Bézier flattening
+
+The path's tolerance T is a positive integer in raw Q24.8 units. The default
+is 64 (¼ pixel). With no current point, a curve starts at its first control
+point. After close it starts at the previous contour's origin. If all
+controls and endpoints coincide, append no segment.
+
+For degree d (2 or 3), compute every second difference
+Dᵢ = Pᵢ − 2Pᵢ₊₁ + Pᵢ₊₂ in raw coordinates. Let M be the greatest
+|Dᵢ.x| + |Dᵢ.y|. Choose the smallest positive integer n such that
+
+    2 (4 T − 3) n² ≥ d (d − 1) M.
+
+Compute the ceiling square root with integer arithmetic. The representable
+control coordinates bound M by 4 (2³² − 1). Thus the segment cap is 227024
+for any positive tolerance, and 14273 at the default tolerance. The bound
+covers the entire input range without truncating a curve.
+
+At i = 1 through n, evaluate the Bernstein polynomial at i/n. Multiply the
+control coordinates by their integer Bernstein weights, sum in signed
+128-bit arithmetic, and divide by nᵈ once per coordinate. Round to the
+nearest raw unit with ties toward positive infinity. Join successive samples
+to the previous point. The last sample is the exact endpoint.
+
+The second derivative is d(d−1) times a convex combination of the second
+differences, so its Euclidean norm is at most d(d−1)M. Over a parameter
+interval of length 1/n the linear interpolation error is bounded by
+d(d−1)M/(8n²), from the integral remainder for linear interpolation.
+Rounding each endpoint displaces it by at most √2/2 raw units. Linear
+interpolation between rounded endpoints adds no greater displacement.
+Reserving ¾ of a raw unit for rounding therefore bounds the Euclidean
+distance between the true curve and its polyline at corresponding
+parameters by T throughout every segment.
