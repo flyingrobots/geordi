@@ -1,6 +1,6 @@
 // Render each native fixture named by the shared golden manifest.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { parseJson } from './lib/contract-gate/json.mjs';
@@ -36,6 +36,11 @@ for (const { id, hash } of entries) {
   const path = fixtures.get(id);
   if (!path) throw new NativeFrameFixtureError(`No native fixture declares ${id}`);
   const args = ['--frame-hash'];
-  if (evidence) args.push('--dump-unless', hash, join(evidence, 'native', encodeURIComponent(id) + '.rgba'));
+  if (evidence) {
+    const raw = join(evidence, 'native', encodeURIComponent(id) + '.rgba');
+    rmSync(raw, { force: true });
+    rmSync(raw + '.json', { force: true });
+    args.push('--dump-unless', hash, raw);
+  }
   execFileSync(binary, [...args, path], { stdio: 'inherit' });
 }

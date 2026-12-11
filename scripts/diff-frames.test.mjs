@@ -29,9 +29,8 @@ test('one alpha-only difference yields its exact row-major position, count, and 
   assert.equal(report.differentPixels, 1);
   assert.deepEqual(report.firstDifference, { x: 0, y: 1, native: [0, 0, 0, 0], browser: [0, 0, 0, 1] });
   assert.deepEqual(parseJson(await readFile(join(directory, 'diff.json'), 'utf8')), report);
-  assert.deepEqual(await readFile(join(directory, 'diff.ppm')), Buffer.concat([
-    Buffer.from('P6\n2 2\n255\n'), Buffer.from([0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0]),
-  ]));
+  const svg = await readFile(join(directory, 'diff.svg'), 'utf8');
+  assert.match(svg, /<g fill="red">\s*<rect x="0" y="1" width="1" height="1"\/>\s*<\/g>/u);
 });
 
 test('different shapes compare only pixels present in at least one frame', async t => {
@@ -44,4 +43,14 @@ test('different shapes compare only pixels present in at least one frame', async
   assert.equal((await diffFrames(a, a, directory)).firstDifference, null);
   const short = await frame('short', 1, 2, Buffer.alloc(7));
   await assert.rejects(diffFrames(short, b, directory), /Invalid RGBA8/u);
+});
+
+test('thin perpendicular frames produce a sparse image without allocating their enclosing rectangle', async t => {
+  const { directory, frame } = await fixture(t);
+  const length = 16_384;
+  const horizontal = await frame('native', length, 1, Buffer.alloc(length * 4));
+  const vertical = await frame('browser', 1, length, Buffer.alloc(length * 4));
+  const report = await diffFrames(horizontal, vertical, directory);
+  assert.equal(report.differentPixels, 2 * (length - 1));
+  assert.ok((await readFile(join(directory, 'diff.svg'))).length < 1_000_000);
 });
