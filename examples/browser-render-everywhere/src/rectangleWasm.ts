@@ -57,7 +57,7 @@ export async function renderRectangleWasm(scene: Uint8Array<ArrayBuffer>): Promi
   const height = abi.frame_height();
   const rgba = new Uint8Array(abi.memory.buffer, abi.frame_bytes(), abi.frame_bytes_len()).slice();
   // Temporary hosted #104 acceptance witness: change one real frame pixel.
-  rgba[0] = (rgba[0] ?? 0) ^ 1;
+  rgba[0] = 17;
   const hash = await frameHash(width, height, rgba);
   const canvas = document.createElement('canvas');
   canvas.width = width;
