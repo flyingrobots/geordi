@@ -5,6 +5,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { parseJson } from './lib/contract-gate/json.mjs';
 
+class NativeFrameFixtureError extends Error {}
+
 const root = 'fixtures/render-everywhere';
 const [, ...entries] = parseJson(readFileSync(join(root, 'frame-hashes.geordi.json'), 'utf8'));
 const wanted = new Set(entries.map(entry => entry.id));
@@ -18,7 +20,7 @@ function indexFixtures(directory) {
     } else if (file.isFile() && (file.name === 'fixture.json' || file.name.endsWith('.strict-text.geordi.json'))) {
       const { id } = parseJson(readFileSync(path, 'utf8'));
       if (!wanted.has(id)) continue;
-      if (fixtures.has(id)) throw new Error(`Multiple native fixtures declare ${id}`);
+      if (fixtures.has(id)) throw new NativeFrameFixtureError(`Multiple native fixtures declare ${id}`);
       fixtures.set(id, basename(path) === 'fixture.json' ? dirname(path) : path);
     }
   }
@@ -28,6 +30,6 @@ indexFixtures(root);
 const binary = resolve(process.env.CARGO_TARGET_DIR ?? 'target', 'debug/native-render-everywhere');
 for (const { id } of entries) {
   const path = fixtures.get(id);
-  if (!path) throw new Error(`No native fixture declares ${id}`);
+  if (!path) throw new NativeFrameFixtureError(`No native fixture declares ${id}`);
   execFileSync(binary, ['--frame-hash', path], { stdio: 'inherit' });
 }
