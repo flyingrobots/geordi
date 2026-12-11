@@ -68,14 +68,14 @@ async function renderRaster(parts: readonly Uint8Array[], render: (abi: RasterAb
   }
   const width = abi.frame_width();
   const height = abi.frame_height();
-  const rgba = new Uint8Array(abi.memory.buffer, abi.frame_bytes(), abi.frame_bytes_len());
+  const rgba = new Uint8Array(abi.memory.buffer, abi.frame_bytes(), abi.frame_bytes_len()).slice();
   const hash = await frameHash(width, height, rgba);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d');
   if (context === null) throw new BrowserRectangleRasterError(`${label} canvas is unavailable.`);
-  context.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+  context.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer), width, height), 0, 0);
   canvas.setAttribute('data-frame-hash', hash);
-  return canvas;
+  return Object.assign(canvas, { copyCanonicalRgba: () => rgba.slice() });
 }

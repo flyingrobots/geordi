@@ -364,7 +364,7 @@ export async function renderBrowserStrictTextFixture(
     assertRenderFixtureStrictTextEvidenceLineBoxes({ evidence, fixture });
     const canvas = await (options.render ?? renderStrictTextWasm)(fixtureSource, evidenceSource);
     canvas.setAttribute('data-geordi-strict-text-canvas', 'true');
-    const report = strictTextOutlineReport(fixture, evidence, 'browser-wasm-outline-glyphs');
+    const report = strictTextOutlineReport(fixture, evidence);
     const metadata = await createStrictTextMetadataReport({
       evidenceSource,
       fixtureSource,

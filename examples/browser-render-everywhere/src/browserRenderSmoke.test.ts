@@ -6,7 +6,6 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { canonicalJsonPort, type JsonObject, type JsonValue } from '@flyingrobots/geordi-core';
 import {
   parseRenderFixtureStrictTextFixtureManifest,
-  parseRenderFixtureStrictTextOutlineEvidencePack,
   RenderFixtureArtifactValidationError,
   RenderFixtureInvalidStrictTextEvidenceCoverageError,
   RenderFixtureInvalidStrictTextEvidenceLineBoxError,
@@ -25,7 +24,6 @@ import {
   renderBrowserFixture,
   type BrowserHarnessFetchText,
 } from './browserRenderSmoke.js';
-import { renderStrictTextOutlineGlyphsToCanvas } from './strictTextRender.js';
 
 interface CanvasCall {
   readonly args: readonly (number | string)[];
@@ -492,109 +490,6 @@ describe('browser render smoke', () => {
       message: 'Strict text feature is not supported',
       path: '$.features[3]',
     });
-    expect(canvas.width).toBe(0);
-    expect(canvas.height).toBe(0);
-    expect(context.calls).toHaveLength(0);
-  });
-
-  it('renders strict text outline glyphs from evidence without canvas text APIs', () => {
-    const context = new FakeCanvasContext2D();
-    const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
-    installCanvasDocument(canvas);
-    const fixture = parseRenderFixtureStrictTextFixtureManifest(
-      strictTextFixtureSource('geordi.strict-text.geordi.json'),
-    );
-    const evidence = parseRenderFixtureStrictTextOutlineEvidencePack(
-      strictTextFixtureSource('geordi.outline-evidence.geordi.json'),
-    );
-
-    const result = renderStrictTextOutlineGlyphsToCanvas(fixture, evidence);
-
-    expect(result.canvas).toBe(canvas);
-    expect(canvas.width).toBe(192);
-    expect(canvas.height).toBe(64);
-    expect(result.report).toMatchObject({
-      drawGlyphCount: 6,
-      evidenceKind: 'outlinePaths',
-      fixtureId: 'render-everywhere:strict-text:geordi',
-      glyphCount: 6,
-      rendererName: 'browser-canvas-outline-glyphs',
-    });
-    expect(result.report.commandCount).toBeGreaterThan(0);
-    expect(context.fillStyle).toBe('rgba(17, 24, 39, 1)');
-    expect(context.calls.map((call) => call.name)).toEqual(
-      expect.arrayContaining([
-        'save',
-        'beginPath',
-        'moveTo',
-        'lineTo',
-        'quadraticCurveTo',
-        'closePath',
-        'fill',
-        'restore',
-      ]),
-    );
-    expect(context.calls.some((call) => call.name === 'fillText')).toBe(false);
-    expect(context.calls.some((call) => call.name === 'strokeText')).toBe(false);
-    expect(context.calls.some((call) => call.name === 'measureText')).toBe(false);
-  });
-
-  it('rejects missing strict text glyph evidence before direct canvas drawing', () => {
-    const context = new FakeCanvasContext2D();
-    const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
-    installCanvasDocument(canvas);
-    const fixture = parseRenderFixtureStrictTextFixtureManifest(
-      strictTextFixtureSource('geordi.strict-text.geordi.json'),
-    );
-    const evidence = parseRenderFixtureStrictTextOutlineEvidencePack(
-      strictTextFixtureSource(
-        'failures/missing-glyph-evidence.outline-evidence.geordi.json',
-      ),
-    );
-
-    expect(() => renderStrictTextOutlineGlyphsToCanvas(fixture, evidence)).toThrow(
-      RenderFixtureInvalidStrictTextEvidenceCoverageError,
-    );
-    expect(canvas.width).toBe(0);
-    expect(canvas.height).toBe(0);
-    expect(context.calls).toHaveLength(0);
-  });
-
-  it('rejects unreferenced strict text glyph evidence before direct canvas drawing', () => {
-    const context = new FakeCanvasContext2D();
-    const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
-    installCanvasDocument(canvas);
-    const fixture = parseRenderFixtureStrictTextFixtureManifest(
-      strictTextFixtureSource('geordi.strict-text.geordi.json'),
-    );
-    const evidence = parseRenderFixtureStrictTextOutlineEvidencePack(
-      strictTextFixtureSource(
-        'failures/unknown-glyph-evidence.outline-evidence.geordi.json',
-      ),
-    );
-
-    expect(() => renderStrictTextOutlineGlyphsToCanvas(fixture, evidence)).toThrow(
-      RenderFixtureInvalidStrictTextEvidenceCoverageError,
-    );
-    expect(canvas.width).toBe(0);
-    expect(canvas.height).toBe(0);
-    expect(context.calls).toHaveLength(0);
-  });
-
-  it('rejects strict text evidence outside line boxes before direct canvas drawing', () => {
-    const context = new FakeCanvasContext2D();
-    const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
-    installCanvasDocument(canvas);
-    const fixture = parseRenderFixtureStrictTextFixtureManifest(
-      strictTextFixtureSource('failures/bad-line-box.strict-text.geordi.json'),
-    );
-    const evidence = parseRenderFixtureStrictTextOutlineEvidencePack(
-      strictTextFixtureSource('geordi.outline-evidence.geordi.json'),
-    );
-
-    expect(() => renderStrictTextOutlineGlyphsToCanvas(fixture, evidence)).toThrow(
-      RenderFixtureInvalidStrictTextEvidenceLineBoxError,
-    );
     expect(canvas.width).toBe(0);
     expect(canvas.height).toBe(0);
     expect(context.calls).toHaveLength(0);

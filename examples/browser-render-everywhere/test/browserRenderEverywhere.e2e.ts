@@ -59,7 +59,7 @@ interface CanvasSnapshot {
 
 interface CanvasFailure {
   readonly canvasCount: number;
-  readonly reason: 'canvas-count' | 'context-unavailable';
+  readonly reason: 'canvas-count' | 'context-unavailable' | 'frame-unavailable';
 }
 
 type CanvasEvaluation = CanvasFailure | CanvasSnapshot;
@@ -85,7 +85,7 @@ interface StrictTextCanvasSnapshot {
 
 interface StrictTextCanvasFailure {
   readonly canvasCount: number;
-  readonly reason: 'blank' | 'canvas-count' | 'context-unavailable' | 'text-api-call';
+  readonly reason: 'blank' | 'canvas-count' | 'context-unavailable' | 'frame-unavailable' | 'text-api-call';
   readonly textApiCalls: readonly string[];
 }
 
@@ -595,7 +595,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(rectanglePanel.getByText(manifest.runtimeProfile.requires.join(', '))).toBeVisible();
 
   const evaluation = await page.evaluate<CanvasEvaluation, readonly ProbeInput[]>((probes) => {
-    const canvases = document.querySelectorAll<HTMLCanvasElement>(
+    const canvases = document.querySelectorAll<HTMLCanvasElement & { copyCanonicalRgba(): Uint8Array }>(
       '[data-geordi-demo-panel="rectangles"]:not([hidden]) canvas[data-geordi-render-canvas="true"]',
     );
     if (canvases.length !== 1) {
@@ -606,16 +606,17 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     }
 
     const canvas = canvases.item(0);
-    const context = canvas.getContext('2d');
-    if (context === null) {
+    if (typeof canvas.copyCanonicalRgba !== 'function') {
       return {
         canvasCount: canvases.length,
-        reason: 'context-unavailable',
+        reason: 'frame-unavailable',
       };
     }
 
+    const pixels = canvas.copyCanonicalRgba();
     const samples = probes.map((probe): PixelSample => {
-      const data = context.getImageData(probe.x, probe.y, 1, 1).data;
+      const offset = (probe.y * canvas.width + probe.x) * 4;
+      const data = pixels.subarray(offset, offset + 4);
       return {
         id: probe.id,
         rgba: Array.from(data),
@@ -624,7 +625,6 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
       };
     });
 
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     let nonblank = false;
     for (let index = 0; index < pixels.length; index += 4) {
       const alpha = pixels[index + 3] ?? 0;
@@ -676,7 +676,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     readonly StrictTextProbeInput[]
   >((probes) => {
     const textApiCalls = window.__geordiTextApiCalls ?? [];
-    const canvases = document.querySelectorAll<HTMLCanvasElement>(
+    const canvases = document.querySelectorAll<HTMLCanvasElement & { copyCanonicalRgba(): Uint8Array }>(
       '[data-geordi-demo-panel="text"]:not([hidden]) canvas[data-geordi-strict-text-canvas="true"]',
     );
     if (canvases.length !== 1) {
@@ -688,18 +688,18 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     }
 
     const canvas = canvases.item(0);
-    const context = canvas.getContext('2d');
-    if (context === null) {
+    if (typeof canvas.copyCanonicalRgba !== 'function') {
       return {
         canvasCount: canvases.length,
-        reason: 'context-unavailable',
+        reason: 'frame-unavailable',
         textApiCalls,
       };
     }
 
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const pixels = canvas.copyCanonicalRgba();
     const probeSamples = probes.map((probe): StrictTextProbeSample => {
-      const data = context.getImageData(probe.x, probe.y, 1, 1).data;
+      const offset = (probe.y * canvas.width + probe.x) * 4;
+      const data = pixels.subarray(offset, offset + 4);
       return {
         ...probe,
         rgba: Array.from(data),

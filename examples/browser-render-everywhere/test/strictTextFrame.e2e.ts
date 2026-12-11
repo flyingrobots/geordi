@@ -22,7 +22,7 @@ function goldenFor(id: string) {
 }
 
 for (const fixture of ['geordi', 'text-0123']) {
-  test(`strict text ${fixture} reproduces the native frame`, { tag: '@frame-hash' }, async ({ page }) => {
+  test(`strict text ${fixture} reproduces the native frame`, async ({ page }) => {
     const id = `render-everywhere:strict-text:${fixture}`;
     const golden = goldenFor(id);
     await page.goto(`/?textFixture=${fixture}`);
