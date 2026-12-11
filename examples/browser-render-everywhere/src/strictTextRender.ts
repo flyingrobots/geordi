@@ -21,7 +21,7 @@ export interface BrowserStrictTextOutlineRenderReport {
   readonly evidencePackId: string;
   readonly fixtureId: string;
   readonly glyphCount: number;
-  readonly rendererName: typeof BROWSER_STRICT_TEXT_OUTLINE_RENDERER_NAME;
+  readonly rendererName: typeof BROWSER_STRICT_TEXT_OUTLINE_RENDERER_NAME | 'browser-wasm-outline-glyphs';
   readonly textProfile: string;
 }
 
@@ -73,6 +73,22 @@ export function renderStrictTextOutlineGlyphs(
   assertRenderFixtureStrictTextEvidenceCoverage({ evidence, fixture });
   assertRenderFixtureStrictTextEvidenceLineBoxes({ evidence, fixture });
 
+  context.save();
+  context.fillStyle = rgbaCss(evidence.paint.rgba);
+  context.beginPath();
+  const report = strictTextOutlineReport(fixture, evidence, BROWSER_STRICT_TEXT_OUTLINE_RENDERER_NAME,
+    (run, glyph, outline) => { appendGlyphPath(context, run, glyph, outline); });
+  context.fill('nonzero');
+  context.restore();
+  return report;
+}
+
+export function strictTextOutlineReport(
+  fixture: RenderFixtureStrictTextFixtureManifest,
+  evidence: RenderFixtureStrictTextOutlineEvidencePack,
+  rendererName: BrowserStrictTextOutlineRenderReport['rendererName'],
+  visit?: (run: RenderFixtureGlyphRun, glyph: RenderFixturePositionedGlyph, outline: RenderFixtureStrictTextOutlineEvidenceGlyph) => void,
+): BrowserStrictTextOutlineRenderReport {
   const glyphEvidence = new Map<number, RenderFixtureStrictTextOutlineEvidenceGlyph>();
   for (const glyph of evidence.glyphs) {
     glyphEvidence.set(glyph.glyphId, glyph);
@@ -81,9 +97,6 @@ export function renderStrictTextOutlineGlyphs(
   let glyphCount = 0;
   let drawGlyphCount = 0;
   let commandCount = 0;
-  context.save();
-  context.fillStyle = rgbaCss(evidence.paint.rgba);
-  context.beginPath();
 
   for (const run of fixture.glyphRuns) {
     for (const glyph of run.glyphs) {
@@ -95,12 +108,10 @@ export function renderStrictTextOutlineGlyphs(
 
       drawGlyphCount += 1;
       commandCount += evidenceGlyph.commands.length;
-      appendGlyphPath(context, run, glyph, evidenceGlyph);
+      visit?.(run, glyph, evidenceGlyph);
     }
   }
 
-  context.fill('nonzero');
-  context.restore();
 
   return {
     commandCount,
@@ -109,7 +120,7 @@ export function renderStrictTextOutlineGlyphs(
     evidencePackId: evidence.id,
     fixtureId: fixture.id,
     glyphCount,
-    rendererName: BROWSER_STRICT_TEXT_OUTLINE_RENDERER_NAME,
+    rendererName,
     textProfile: fixture.textProfile,
   };
 }

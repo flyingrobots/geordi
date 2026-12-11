@@ -877,8 +877,7 @@ pub fn render_strict_text_outline_glyphs_to_image(
     validate_geordi_strict_text_evidence_line_boxes(fixture, evidence)
         .map_err(GeordiStrictTextRenderError::evidence_validation)?;
 
-    let width = fixed_to_canvas_dimension(max_line_box_right(fixture)?)?;
-    let height = fixed_to_canvas_dimension(max_line_box_bottom(fixture)?)?;
+    let (width, height) = strict_text_canvas_dimensions(fixture)?;
     let mut image = RenderedImage::new(width, height)
         .map_err(|_error| GeordiStrictTextRenderError::buffer_size())?;
     let paint = strict_text_paint(evidence)?;
@@ -993,6 +992,19 @@ fn raster_pixels(pixels: usize) -> Result<RasterCoord, GeordiRenderError> {
     let integer = i32::try_from(pixels).map_err(|_| GeordiRenderError::buffer_size())?;
     RasterCoord::from_q32_32_raw(i64::from(integer) << 32)
         .map_err(|_| GeordiRenderError::buffer_size())
+}
+
+/// Computes the native strict-text canvas extent before allocating pixels.
+///
+/// # Errors
+/// Returns a coordinate or buffer-size diagnostic if the extent cannot be represented.
+pub fn strict_text_canvas_dimensions(
+    fixture: &GeordiStrictTextFixtureManifest,
+) -> Result<(usize, usize), GeordiStrictTextRenderError> {
+    Ok((
+        fixed_to_canvas_dimension(max_line_box_right(fixture)?)?,
+        fixed_to_canvas_dimension(max_line_box_bottom(fixture)?)?,
+    ))
 }
 
 fn max_line_box_right(

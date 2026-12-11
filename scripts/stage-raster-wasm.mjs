@@ -8,7 +8,7 @@ class RasterWasmSizeError extends Error {}
 const root = new URL('../', import.meta.url);
 // The initial pinned release measured 368,410 bytes. Allow up to 25 percent growth.
 const maxBytes = Math.floor(368_410 * 1.25);
-const input = new URL('target/wasm32-unknown-unknown/release/geordi_raster_wasm.wasm', root);
+const input = new URL('target/wasm32-unknown-unknown/browser-wasm/geordi_raster_wasm.wasm', root);
 const destination = new URL('examples/browser-render-everywhere/public/geordi_raster_wasm.wasm', root);
 
 export async function stageRasterWasm(source, output) {

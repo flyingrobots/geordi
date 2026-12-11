@@ -625,10 +625,11 @@ describe('browser render smoke', () => {
         fixtureUrl,
       },
       fetchText: makeStrictTextFetchText(sources),
+      render: () => Promise.resolve(canvas),
     });
 
     expect(result.canvas).toBe(canvas);
-    expect(result.report.rendererName).toBe('browser-canvas-outline-glyphs');
+    expect(result.report.rendererName).toBe('browser-wasm-outline-glyphs');
     expect(result.report.evidencePackId).toBe('render-everywhere:strict-text:geordi:outline-evidence');
     expect(result.metadata).toMatchObject({
       evidenceHash: sha256ArtifactHashSync(evidenceSource),
@@ -641,7 +642,7 @@ describe('browser render smoke', () => {
       glyphRunHash: sha256CanonicalJson(fixture.glyphRuns),
       lineBoxHash: sha256CanonicalJson(fixture.lineBoxes),
       positionEncoding: 'geordi-fixed-26.6/1',
-      rendererName: 'browser-canvas-outline-glyphs',
+      rendererName: 'browser-wasm-outline-glyphs',
       semanticTextAffectsPixels: false,
       semanticTextRole: 'non-rendering metadata; pixels follow glyph evidence',
       semanticTextSource: 'GEORDI',
@@ -671,11 +672,12 @@ describe('browser render smoke', () => {
         fixtureUrl,
       },
       fetchText: makeStrictTextFetchText(sources),
+      render: () => Promise.resolve(canvas),
     });
     const native = nativeStrictTextMetadata();
 
     expect(native.rendererName).toBe('rust-software-outline-glyphs');
-    expect(browser.metadata.rendererName).toBe('browser-canvas-outline-glyphs');
+    expect(browser.metadata.rendererName).toBe('browser-wasm-outline-glyphs');
     expect(native).toMatchObject(browserStrictTextParityFields(browser.metadata));
     expect(native.smoke).toBe('passed');
   }, 30_000);

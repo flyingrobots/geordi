@@ -114,7 +114,7 @@ export function mountStrictTextCanvas(
   return report;
 }
 
-export function mountBrowserHarnessFailure(root: HTMLElement | null, message = 'Render failed'): void {
+export function mountBrowserHarnessFailure(root: HTMLElement | null, message = 'Render failed', diagnosticCode?: string): void {
   if (root === null) {
     return;
   }
@@ -122,6 +122,7 @@ export function mountBrowserHarnessFailure(root: HTMLElement | null, message = '
   const failure = document.createElement('section');
   failure.className = 'harness-failure';
   failure.setAttribute('role', 'alert');
+  if (diagnosticCode !== undefined) failure.setAttribute('data-diagnostic-code', diagnosticCode);
   failure.textContent = message;
   root.replaceChildren(failure);
 }

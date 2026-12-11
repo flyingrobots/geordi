@@ -9,7 +9,7 @@ const hello = await load('fixtures/render-everywhere/hello-panel/scene.geordi.js
 const manifest = parseJson(await load('fixtures/render-everywhere/frame-hashes.geordi.json'));
 const fixture = parseJson(await load('fixtures/render-everywhere/hello-panel/fixture.json'));
 const composite = await load('fixtures/render-everywhere/composite/scene.geordi.json');
-const wasm = await WebAssembly.compile(await load('target/wasm32-unknown-unknown/release/geordi_raster_wasm.wasm'));
+const wasm = await WebAssembly.compile(await load('target/wasm32-unknown-unknown/browser-wasm/geordi_raster_wasm.wasm'));
 
 test('standalone release module renders the manifest golden and returns typed failures', async () => {
   assert.deepEqual(WebAssembly.Module.imports(wasm), []);
@@ -76,4 +76,42 @@ test('standalone release module renders the manifest golden and returns typed fa
     noFrame();
   }
   assert.equal(upload(hello), 0);
+});
+
+test('strict text renders both native goldens, invalidates failed frames and recovers', async () => {
+  const { exports: api } = await WebAssembly.instantiate(wasm);
+  const dir = 'fixtures/render-everywhere/strict-text';
+  function render(fixtureBytes, evidenceBytes) {
+    assert.equal(api.alloc_input(fixtureBytes.length + evidenceBytes.length), 0);
+    const target = new Uint8Array(api.memory.buffer, api.input_ptr());
+    target.set(fixtureBytes);
+    target.set(evidenceBytes, fixtureBytes.length);
+    return api.render_strict_text(fixtureBytes.length, evidenceBytes.length);
+  }
+
+  for (const name of ['geordi', 'text-0123']) {
+    const fixtureBytes = await load(`${dir}/${name}.strict-text.geordi.json`);
+    const evidenceBytes = await load(`${dir}/${name}.outline-evidence.geordi.json`);
+    const golden = manifest.find(entry => entry.id === parseJson(fixtureBytes).id);
+    assert.equal(render(fixtureBytes, evidenceBytes), 0);
+    assert.equal(api.frame_width(), golden.width);
+    assert.equal(api.frame_height(), golden.height);
+    assert.equal(new TextDecoder().decode(new Uint8Array(api.memory.buffer, api.frame_hash(), api.frame_hash_len())), golden.hash);
+    assert.equal(api.render_strict_text(fixtureBytes.length, evidenceBytes.length + 1), 2);
+    assert.equal(api.frame_bytes_len(), 0);
+    assert.equal(api.frame_hash_len(), 0);
+    assert.equal(render(fixtureBytes, new Uint8Array([255])), 3);
+  }
+
+  const geordi = await load(`${dir}/geordi.strict-text.geordi.json`);
+  const evidence = await load(`${dir}/geordi.outline-evidence.geordi.json`);
+  for (const name of ['bad-outline-command', 'missing-glyph-evidence', 'unknown-glyph-evidence', 'unsupported-paint']) {
+    assert.equal(render(geordi, await load(`${dir}/failures/${name}.outline-evidence.geordi.json`)), 8, name);
+    assert.equal(api.frame_bytes_len(), 0);
+  }
+  const large = parseJson(geordi);
+  large.lineBoxes[0].width = 640_000_000;
+  assert.equal(render(new TextEncoder().encode(stringifyJson(large)), evidence), 6);
+  assert.equal(api.frame_hash_len(), 0);
+  assert.equal(render(geordi, evidence), 0);
 });

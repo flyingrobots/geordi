@@ -51,8 +51,7 @@ fixtures/render-everywhere/strict-text/geordi.probe-policy.geordi.json
 ```
 
 The text path validates the strict text fixture, validates the referenced font-pack manifest, rejects
-unresolved font references, validates the outline evidence pack, and draws glyph outlines into a
-Canvas 2D path. Its metadata disclosure shows fixture, font-pack, glyph-run, line-box, evidence,
+unresolved font references, validates the outline evidence pack, and renders glyph outlines with the shared integer WebAssembly rasterizer. Its metadata disclosure shows fixture, font-pack, glyph-run, line-box, evidence,
 profile, position-encoding, renderer, and semantic-text non-rendering fields. It does not use
 semantic strings, platform text APIs, host fonts, fallback, wrapping, or runtime shaping to produce
 pixels.
@@ -111,12 +110,7 @@ fixtures/render-everywhere/assets/fonts/font-pack.geordi.json
 
 Startup validates the strict text fixture, font-pack bytes, font references, outline evidence
 shape, outline command state, fixture-to-evidence glyph coverage, line-box containment, and fill-only
-paint scope before drawing. Valid input renders through Canvas path commands from committed
-`outlinePaths` evidence:
-
-```text
-moveTo / lineTo / quadTo / cubicTo / closePath -> CanvasPath -> fill
-```
+paint scope before drawing. Valid input renders from committed outline evidence in WebAssembly. The harness hashes the straight RGBA8 frame before uploading it to the canvas. Open `/?textFixture=text-0123` to inspect the second strict-text fixture. The default is GEORDI. Each text report includes its canonical frame hash.
 
 The browser demo must not call:
 
@@ -130,7 +124,7 @@ Expected `Text metadata` fields include:
 
 | Field | Expected value or source |
 | --- | --- |
-| Renderer | `browser-canvas-outline-glyphs` |
+| Renderer | `browser-wasm-outline-glyphs` |
 | Fixture id | `render-everywhere:strict-text:geordi` |
 | Text profile | `geordi-strict-positioned-glyph-run/1` |
 | Position encoding | `geordi-fixed-26.6/1` |
@@ -189,7 +183,7 @@ The page should show:
   artifact hash, `geordi-ir/1`, `geordi-finite-binary64/1`, and
   `geordi/core/1, layout.resolved, shape.rect, paint.solid`
 - the strict positioned glyph-run text canvas after switching to `Text`
-- a collapsed `Text metadata` disclosure containing `browser-canvas-outline-glyphs`, fixture hash,
+- a collapsed `Text metadata` disclosure containing `browser-wasm-outline-glyphs`, fixture hash,
   font-pack hash, glyph-run hash, line-box hash, evidence hash, `geordi-fixed-26.6/1`,
   `geordi-strict-positioned-glyph-run/1`, and `semanticTextAffectsPixels=false`
 
