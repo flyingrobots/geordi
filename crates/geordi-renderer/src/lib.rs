@@ -1132,6 +1132,10 @@ fn command_coordinate(
     let positioned = origin
         .checked_add(value)
         .ok_or_else(GeordiStrictTextRenderError::coordinate)?;
+    raster_coord_from_26_6(positioned)
+}
+
+fn raster_coord_from_26_6(positioned: i64) -> Result<RasterCoord, GeordiStrictTextRenderError> {
     // Widen before shifting so every out-of-profile coordinate is refused.
     i32::try_from(i128::from(positioned) << 2)
         .map(RasterCoord::from_raw)
@@ -1407,6 +1411,24 @@ mod tests {
         assert_eq!(image.pixel_at(0, 0), Some([255, 0, 0, 255]));
         assert_eq!(image.pixel_at(1, 0), Some([0, 0, 255, 255]));
         Ok(())
+    }
+
+    #[test]
+    fn strict_text_coordinates_are_exact_or_refused() {
+        for (value, raw) in [
+            (-536_870_912, i32::MIN),
+            (-1, -4),
+            (1, 4),
+            (536_870_911, i32::MAX - 3),
+        ] {
+            assert_eq!(
+                super::raster_coord_from_26_6(value).map(|c| c.raw()).ok(),
+                Some(raw)
+            );
+        }
+        for value in [i64::MIN, -536_870_913, 536_870_912, i64::MAX] {
+            assert!(super::raster_coord_from_26_6(value).is_err());
+        }
     }
 
     #[test]

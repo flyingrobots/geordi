@@ -13,6 +13,7 @@ mod frame;
 mod frame_hash;
 mod path;
 pub use frame::{Frame, FrameError};
+pub use frame_hash::frame_hash_rgba8;
 pub use path::{FillRule, Path};
 
 use bunny_num::FixedQ32_32;
