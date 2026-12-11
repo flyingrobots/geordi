@@ -1,6 +1,6 @@
 // Render each native fixture named by the shared golden manifest.
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { parseJson } from './lib/contract-gate/json.mjs';
@@ -30,8 +30,12 @@ function indexFixtures(directory) {
 
 indexFixtures(root);
 const binary = resolve(process.env.CARGO_TARGET_DIR ?? 'target', 'debug/native-render-everywhere');
-for (const { id } of entries) {
+const evidence = process.env.GEORDI_FRAME_EVIDENCE;
+if (evidence) mkdirSync(join(evidence, 'native'), { recursive: true });
+for (const { id, hash } of entries) {
   const path = fixtures.get(id);
   if (!path) throw new NativeFrameFixtureError(`No native fixture declares ${id}`);
-  execFileSync(binary, ['--frame-hash', path], { stdio: 'inherit' });
+  const args = ['--frame-hash'];
+  if (evidence) args.push('--dump-unless', hash, join(evidence, 'native', encodeURIComponent(id) + '.rgba'));
+  execFileSync(binary, [...args, path], { stdio: 'inherit' });
 }

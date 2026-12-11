@@ -20,7 +20,7 @@ test('strict-text discovery uses the same subtree as the native fixture resolver
   writeFileSync(join(root, 'frame-hashes.geordi.json'), stringifyJson(['geordi-frame-hash-manifest/1', fixture]));
   writeFileSync(join(sibling, 'copy.strict-text.geordi.json'), stringifyJson(fixture));
 
-  const run = () => spawnSync(process.execPath, [script], { cwd, encoding: 'utf8', env: { ...process.env, CARGO_TARGET_DIR: join(cwd, 'target') } });
+  const run = () => spawnSync(process.execPath, [script], { cwd, encoding: 'utf8', env: { ...process.env, GEORDI_FRAME_EVIDENCE: '', CARGO_TARGET_DIR: join(cwd, 'target') } });
   const missing = run();
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /No native fixture declares new-label/u);

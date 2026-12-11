@@ -16,6 +16,8 @@ permissions:
 jobs:
   native-frame-hashes:
     runs-on: macos-latest
+    env:
+      GEORDI_FRAME_EVIDENCE: ${{ github.workspace }}/target/frame-evidence
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -31,3 +33,11 @@ jobs:
           uname -m
           node scripts/native-frame-hashes.mjs | tee "$RUNNER_TEMP/frame-hashes"
           node scripts/check-frame-hashes.mjs < "$RUNNER_TEMP/frame-hashes"
+
+      - name: Upload mismatching macOS native frames
+        if: ${{ failure() && hashFiles('target/frame-evidence/native/*.rgba') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-diff-native-macos
+          path: target/frame-evidence/native/
+          if-no-files-found: error

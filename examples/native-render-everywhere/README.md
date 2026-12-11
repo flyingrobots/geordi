@@ -346,3 +346,9 @@ text APIs, and does not claim full browser/native antialiasing parity.
 The bunny mesh path is a demo harness path, not a general mesh node inside core Geordi IR. It proves
 shared asset identity, parsed mesh metadata, deterministic sampled-frame metadata, and coarse
 nonblank drawing in the native renderer.
+
+### Frame mismatch evidence
+
+With `--frame-hash --dump-unless EXPECTED OUTPUT.rgba FIXTURE`, the native harness compares the canonical frame digest and writes the actual straight RGBA8 bytes only when the digest differs. The adjacent `OUTPUT.rgba.json` records the fixture ID, dimensions and digest. Supply `-` as the expected digest to capture the native counterpart of a browser failure.
+
+The CI browser parity gate retains `native.rgba`, `browser.rgba`, and both metadata files in the failing engine’s artifact. Run `node scripts/diff-frames.mjs native.rgba browser.rgba output-directory` to reconstruct `diff.json` and `diff.ppm`. The JSON locates the first changed pixel in row-major order, reports both samples, and counts all differing pixels. A missing sample has the value `null`. In the PPM image, red marks a difference in any RGBA channel or in frame extent.

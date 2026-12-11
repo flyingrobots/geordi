@@ -122,27 +122,20 @@ fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAp
             write_fixture_summary(&mut io::stdout().lock(), &loaded)?;
             Ok(())
         }
-        NativeMode::FrameHash => {
-            let (id, image) = if args
-                .fixture_dir
-                .file_name()
-                .and_then(OsStr::to_str)
-                .is_some_and(|name| name.ends_with(".strict-text.geordi.json"))
-                && !args.fixture_dir.is_dir()
+        NativeMode::FrameHash | NativeMode::FrameEvidence { .. } => {
+            let (id, image) = load_frame_image(&args.fixture_dir)?;
+            let hash = image.frame_hash()?;
+            if let NativeMode::FrameEvidence { expected, path } = &args.mode
+                && *expected != hash
             {
-                let path = resolve_strict_text_argument_path(&args.fixture_dir)?;
-                let fixture = load_geordi_strict_text_fixture_manifest(&path)?;
-                let evidence = load_geordi_strict_text_outline_evidence_pack(
-                    derive_strict_text_outline_evidence_path(&path)?,
-                )?;
-                let result = render_strict_text_outline_glyphs_to_image(&fixture, &evidence)?;
-                (fixture.id, result.image)
-            } else {
-                let loaded = load_fixture(&args.fixture_dir)?;
-                (loaded.manifest.id, loaded.image)
-            };
-            writeln!(io::stdout().lock(), "{id} {}", image.frame_hash()?)
-                .map_err(NativeOutputError::new)?;
+                fs::write(path, image.rgba()).map_err(NativeOutputError::new)?;
+                let metadata = serde_json::json!({
+                    "id": id, "width": image.width(), "height": image.height(), "hash": hash,
+                });
+                fs::write(path.with_added_extension("json"), metadata.to_string())
+                    .map_err(NativeOutputError::new)?;
+            }
+            writeln!(io::stdout().lock(), "{id} {hash}").map_err(NativeOutputError::new)?;
             Ok(())
         }
         NativeMode::Smoke => {
@@ -159,10 +152,32 @@ fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAp
     }
 }
 
+fn load_frame_image(fixture_path: &Path) -> Result<(String, RenderedImage), NativeAppError> {
+    let result = if fixture_path
+        .file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| name.ends_with(".strict-text.geordi.json"))
+        && !fixture_path.is_dir()
+    {
+        let path = resolve_strict_text_argument_path(fixture_path)?;
+        let fixture = load_geordi_strict_text_fixture_manifest(&path)?;
+        let evidence = load_geordi_strict_text_outline_evidence_pack(
+            derive_strict_text_outline_evidence_path(&path)?,
+        )?;
+        let result = render_strict_text_outline_glyphs_to_image(&fixture, &evidence)?;
+        (fixture.id, result.image)
+    } else {
+        let loaded = load_fixture(fixture_path)?;
+        (loaded.manifest.id, loaded.image)
+    };
+    Ok(result)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum NativeMode {
     Demo,
     FrameHash,
+    FrameEvidence { expected: String, path: PathBuf },
     BunnyCheck,
     BunnySmoke,
     BunnyWindow,
@@ -182,39 +197,46 @@ struct NativeArgs {
 }
 
 impl NativeArgs {
+    fn fixture(fixture_dir: &OsStr, mode: NativeMode) -> Self {
+        Self {
+            fixture_dir: PathBuf::from(fixture_dir),
+            frame_index: 0,
+            mode,
+            strict_text_evidence_path: None,
+        }
+    }
+
     fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Self, NativeArgsError> {
         let values = args.into_iter().skip(1).collect::<Vec<_>>();
         match values.as_slice() {
-            [flag, fixture_dir] if flag == OsStr::new("--bunny-check") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_dir),
-                frame_index: 0,
-                mode: NativeMode::BunnyCheck,
-                strict_text_evidence_path: None,
-            }),
-            [flag, fixture_dir] if flag == OsStr::new("--bunny-smoke") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_dir),
-                frame_index: 0,
-                mode: NativeMode::BunnySmoke,
-                strict_text_evidence_path: None,
-            }),
-            [flag, fixture_dir] if flag == OsStr::new("--bunny-window") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_dir),
-                frame_index: 0,
-                mode: NativeMode::BunnyWindow,
-                strict_text_evidence_path: None,
-            }),
-            [flag, fixture_path] if flag == OsStr::new("--strict-text-reject") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_path),
-                frame_index: 0,
-                mode: NativeMode::StrictTextReject,
-                strict_text_evidence_path: None,
-            }),
-            [flag, fixture_path] if flag == OsStr::new("--strict-text-smoke") => Ok(Self {
-                fixture_dir: PathBuf::from(fixture_path),
-                frame_index: 0,
-                mode: NativeMode::StrictTextSmoke,
-                strict_text_evidence_path: None,
-            }),
+            [flag, option, expected, path, fixture]
+                if flag == "--frame-hash" && option == "--dump-unless" =>
+            {
+                Ok(Self {
+                    fixture_dir: PathBuf::from(fixture),
+                    frame_index: 0,
+                    mode: NativeMode::FrameEvidence {
+                        expected: expected.to_str().ok_or(NativeArgsError)?.to_owned(),
+                        path: PathBuf::from(path),
+                    },
+                    strict_text_evidence_path: None,
+                })
+            }
+            [flag, fixture_dir] if flag == OsStr::new("--bunny-check") => {
+                Ok(Self::fixture(fixture_dir, NativeMode::BunnyCheck))
+            }
+            [flag, fixture_dir] if flag == OsStr::new("--bunny-smoke") => {
+                Ok(Self::fixture(fixture_dir, NativeMode::BunnySmoke))
+            }
+            [flag, fixture_dir] if flag == OsStr::new("--bunny-window") => {
+                Ok(Self::fixture(fixture_dir, NativeMode::BunnyWindow))
+            }
+            [flag, fixture_path] if flag == OsStr::new("--strict-text-reject") => {
+                Ok(Self::fixture(fixture_path, NativeMode::StrictTextReject))
+            }
+            [flag, fixture_path] if flag == OsStr::new("--strict-text-smoke") => {
+                Ok(Self::fixture(fixture_path, NativeMode::StrictTextSmoke))
+            }
             [flag, fixture_dir]
                 if flag == OsStr::new("--composite") && !is_flag_like(fixture_dir) =>
             {
@@ -870,7 +892,7 @@ impl std::fmt::Debug for NativeArgsError {
 impl Display for NativeArgsError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(
-            "Usage: native-render-everywhere [--demo|--composite|--check|--smoke|--frame-hash|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
+            "Usage: native-render-everywhere [--demo|--composite|--check|--smoke|--frame-hash [--dump-unless <expected-hash-or-dash> <raw-path>]|--bunny-check|--bunny-smoke|--bunny-window|--strict-text-reject|--strict-text-smoke [--evidence <outline-evidence>]] [--frame <index>] <fixture-dir-or-strict-text-fixture>",
         )
     }
 }
