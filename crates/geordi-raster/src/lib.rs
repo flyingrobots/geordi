@@ -15,7 +15,7 @@ mod path;
 mod stroke;
 pub use frame::{Frame, FrameError};
 pub use path::{FillRule, Path};
-pub use stroke::{Cap, Join, StrokeError, stroke_polyline};
+pub use stroke::{Cap, Join, StrokeError, stroke_dashed_polyline, stroke_polyline};
 
 use bunny_num::FixedQ32_32;
 use core::num::TryFromIntError;
