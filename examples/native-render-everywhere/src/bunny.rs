@@ -473,8 +473,23 @@ struct BunnyMeshAssetManifest {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct BunnyMeshAssetBounds {
-    max: [f64; 3],
-    min: [f64; 3],
+    #[serde(deserialize_with = "deserialize_bound")]
+    max: [bunny_num::FixedQ32_32; 3],
+    #[serde(deserialize_with = "deserialize_bound")]
+    min: [bunny_num::FixedQ32_32; 3],
+}
+
+fn deserialize_bound<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<[bunny_num::FixedQ32_32; 3], D::Error> {
+    let numbers = <[&serde_json::value::RawValue; 3]>::deserialize(deserializer)?;
+    let mut bound = [bunny_num::FixedQ32_32::from_raw(0); 3];
+    for (axis, number) in bound.iter_mut().zip(numbers) {
+        *axis = geordi_mesh::parse_coordinate(number.get()).ok_or_else(|| {
+            serde::de::Error::custom("expected a decimal coordinate in Q32.32 range")
+        })?;
+    }
+    Ok(bound)
 }
 
 #[derive(Debug, Deserialize)]
@@ -956,14 +971,14 @@ fn validate_bunny_mesh_matches_manifest(
             "Manifest vertex properties must match the parsed mesh",
         );
     }
-    if vector_bits(mesh.bounds.min) != vector_bits(manifest.bounds.min) {
+    if mesh.bounds.min != manifest.bounds.min {
         push_issue(
             &mut issues,
             "$.bounds.min",
             "Manifest minimum bounds must match the parsed mesh",
         );
     }
-    if vector_bits(mesh.bounds.max) != vector_bits(manifest.bounds.max) {
+    if mesh.bounds.max != manifest.bounds.max {
         push_issue(
             &mut issues,
             "$.bounds.max",
@@ -1039,7 +1054,10 @@ fn render_bunny_wireframe(
     let axis = normalize_vector3(fixture.playback.axis);
     let project = |vertex: usize| {
         project_mesh_position(
-            mesh.vertices[vertex].position,
+            // Rotation still operates in binary64 until #131.
+            mesh.vertices[vertex]
+                .position
+                .map(q32_boundary::fixed_to_f64),
             axis,
             angle_radians,
             projection,
@@ -1489,12 +1507,6 @@ fn validate_bounds(
     issues: &mut Vec<NativeBunnyManifestValidationIssue>,
 ) {
     for axis in 0..3 {
-        if !bounds.min[axis].is_finite() {
-            push_issue(issues, "$.bounds.min", "Minimum bounds must be finite");
-        }
-        if !bounds.max[axis].is_finite() {
-            push_issue(issues, "$.bounds.max", "Maximum bounds must be finite");
-        }
         if bounds.min[axis] > bounds.max[axis] {
             push_issue(
                 issues,

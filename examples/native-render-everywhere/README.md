@@ -45,6 +45,7 @@ deterministic Q32.32 math. The mesh path uses the crates as follows.
 
 | Step | Where it runs | Numbers |
 | --- | --- | --- |
+| PLY position and manifest bounds | `geordi_mesh::parse_coordinate`, decimal text rounded to nearest raw unit, ties to even | Q32.32 |
 | Playback axis normalization and axis-angle rotation | `bunny.rs` (`rotate_around_axis`) | binary64 |
 | Rotated position to Q32.32 | `bunny/q32_boundary.rs`, nearest raw unit, ties to even | exact rounding |
 | Camera (`view_from_world`) | `FixedMat4::try_look_at` | Q32.32 |
@@ -53,6 +54,7 @@ deterministic Q32.32 math. The mesh path uses the crates as follows.
 | NDC to pixels (origin top-left, `y` down) | `Viewport::try_ndc_to_viewport` | Q32.32 |
 | Snap to a pixel and draw the edge | `bunny.rs` (`rounded_pixel`, `draw_line`) | exact conversion, then binary64 rounding |
 
+The renderer converts the loaded Q32.32 position to binary64 at the rotation boundary.
 The rotation stays in binary64 because Bunny 0.7.1 has no axis-angle rotation. The tangent of half
 the vertical field of view is also computed in binary64 and rounded to Q32.32, because Bunny has
 no tangent; Bunny's perspective builder takes that tangent directly. An edge is skipped when either

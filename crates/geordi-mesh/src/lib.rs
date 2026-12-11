@@ -1,5 +1,8 @@
 //! Mesh asset contracts for Geordi render-everywhere demos.
 
+mod decimal;
+use bunny_num::FixedQ32_32;
+pub use decimal::parse_coordinate;
 use sha2::{Digest, Sha256};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -44,23 +47,23 @@ impl Display for MeshAssetHashMismatchError {
 impl Error for MeshAssetHashMismatchError {}
 
 /// One parsed PLY mesh vertex.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlyVertex {
     /// Vertex position in authored mesh coordinates.
-    pub position: [f64; 3],
+    pub position: [FixedQ32_32; 3],
 }
 
 /// Mesh bounds computed from parsed vertex positions.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlyMeshBounds {
     /// Minimum x/y/z coordinate.
-    pub min: [f64; 3],
+    pub min: [FixedQ32_32; 3],
     /// Maximum x/y/z coordinate.
-    pub max: [f64; 3],
+    pub max: [FixedQ32_32; 3],
 }
 
 /// Parsed ASCII PLY triangle mesh.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlyMesh {
     /// Vertex properties declared by the PLY header.
     pub vertex_properties: Vec<String>,
@@ -354,9 +357,9 @@ fn parse_ply_vertices(
 
         vertices.push(PlyVertex {
             position: [
-                parse_finite_number(fields.first().copied(), line_number)?,
-                parse_finite_number(fields.get(1).copied(), line_number)?,
-                parse_finite_number(fields.get(2).copied(), line_number)?,
+                parse_position(fields.first().copied(), line_number)?,
+                parse_position(fields.get(1).copied(), line_number)?,
+                parse_position(fields.get(2).copied(), line_number)?,
             ],
         });
     }
@@ -392,12 +395,9 @@ fn parse_ply_faces(
 }
 
 fn bounds_from_vertices(vertices: &[PlyVertex]) -> Result<PlyMeshBounds, PlyVertexError> {
-    if vertices.is_empty() {
-        return Err(PlyVertexError::new(0));
-    }
-
-    let mut min = [f64::INFINITY, f64::INFINITY, f64::INFINITY];
-    let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let first = vertices.first().ok_or_else(|| PlyVertexError::new(0))?;
+    let mut min = first.position;
+    let mut max = first.position;
     for vertex in vertices {
         for axis in 0..3 {
             min[axis] = min[axis].min(vertex.position[axis]);
@@ -445,18 +445,10 @@ fn parse_positive_count(value: Option<&str>, line_number: usize) -> Result<usize
     }
 }
 
-fn parse_finite_number(value: Option<&str>, line_number: usize) -> Result<f64, PlyVertexError> {
-    let Some(value) = value else {
-        return Err(PlyVertexError::new(line_number));
-    };
-    let parsed = value
-        .parse::<f64>()
-        .map_err(|_| PlyVertexError::new(line_number))?;
-    if parsed.is_finite() {
-        Ok(parsed)
-    } else {
-        Err(PlyVertexError::new(line_number))
-    }
+fn parse_position(value: Option<&str>, line_number: usize) -> Result<FixedQ32_32, PlyVertexError> {
+    value
+        .and_then(parse_coordinate)
+        .ok_or_else(|| PlyVertexError::new(line_number))
 }
 
 fn parse_face_index(
@@ -554,8 +546,14 @@ mod tests {
         );
         assert_eq!(mesh.vertices.len(), 1889);
         assert_eq!(mesh.faces.len(), 3851);
-        assert_exact_vec3(mesh.bounds.min, [-0.094_364_3, 0.033_414_3, -0.061_672_1]);
-        assert_exact_vec3(mesh.bounds.max, [0.060_934_6, 0.184_813, 0.058_465_1]);
+        assert_eq!(
+            mesh.bounds.min.map(super::FixedQ32_32::raw),
+            [-405_291_582, 143_513_326, -264_879_653]
+        );
+        assert_eq!(
+            mesh.bounds.max.map(super::FixedQ32_32::raw),
+            [261_712_114, 793_765_791, 251_105_692]
+        );
         assert_eq!(mesh.faces[0], [4, 132, 80]);
         Ok(())
     }
@@ -614,15 +612,24 @@ mod tests {
         assert_eq!(mesh_asset_sha256_from_bytes(&bytes), BUNNY_HASH);
         assert_eq!(mesh.vertices.len(), 1889);
         assert_eq!(mesh.faces.len(), 3851);
-        assert_exact_vec3(mesh.bounds.min, [-0.094_364_3, 0.033_414_3, -0.061_672_1]);
-        assert_exact_vec3(mesh.bounds.max, [0.060_934_6, 0.184_813, 0.058_465_1]);
+        assert_eq!(
+            mesh.bounds.min.map(super::FixedQ32_32::raw),
+            [-405_291_582, 143_513_326, -264_879_653]
+        );
+        assert_eq!(
+            mesh.bounds.max.map(super::FixedQ32_32::raw),
+            [261_712_114, 793_765_791, 251_105_692]
+        );
 
-        for vertex in &mesh.vertices {
-            for coordinate in vertex.position {
-                assert!(coordinate.is_finite());
-            }
+        for (vertex, expected) in mesh.vertices.iter().zip([
+            [-158_536_692, 547_659_870, 11_886_623],
+            [-196_583_660, 559_750_203, 13_176_315],
+            [-304_447_468, 643_532_130, 166_933_353],
+            [-14_240_265, 560_076_620, 91_142_642],
+            [-91_044_287, 546_319_840, 39_310_891],
+        ]) {
+            assert_eq!(vertex.position.map(super::FixedQ32_32::raw), expected);
         }
-
         for face in &mesh.faces {
             for index in face {
                 assert!(*index < mesh.vertices.len());
@@ -636,10 +643,7 @@ mod tests {
     /// in vertex order, each raw value as eight little-endian bytes.
     ///
     /// Recorded from `bunny_codec::parse_ascii_ply` at Bunny commit `36da048`, which converts the
-    /// decimal text straight to Q32.32. The test below rounds this crate's binary64 values to
-    /// Q32.32 instead; the two agreeing is the measured basis for keeping this parser for
-    /// `geordi-ascii-ply-triangle-mesh/1` (see
-    /// `docs/design/2026-11-fixed-point-and-ray-traced-scene-profiles.md`).
+    /// decimal text straight to Q32.32 independently of this loader.
     const BUNNY_CODEC_Q32_32_DIGEST: &str =
         "b4a27df2117e6e51833244d12aaa87b19fab30fca84048fb305c00d23eebb69d";
 
@@ -652,15 +656,7 @@ mod tests {
 
         for vertex in &mesh.vertices {
             for coordinate in vertex.position {
-                // Multiplying by 2^32 is exact, so `round_ties_even` is the only rounding step.
-                let scaled = (coordinate * 4_294_967_296.0).round_ties_even();
-                assert!(scaled.abs() <= 9_007_199_254_740_991.0);
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "scaled is an integer with magnitude at most 2^53 - 1, so the cast is exact"
-                )]
-                let raw = scaled as i64;
-                digest.update(raw.to_le_bytes());
+                digest.update(coordinate.raw().to_le_bytes());
             }
         }
 
@@ -675,9 +671,5 @@ mod tests {
     fn bunny_path() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../fixtures/render-everywhere/assets/stanford-bunny/bun_zipper_res3.ply")
-    }
-
-    fn assert_exact_vec3(actual: [f64; 3], expected: [f64; 3]) {
-        assert_eq!(actual.map(f64::to_bits), expected.map(f64::to_bits));
     }
 }

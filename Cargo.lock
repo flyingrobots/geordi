@@ -407,6 +407,7 @@ dependencies = [
 name = "geordi-mesh"
 version = "0.1.0"
 dependencies = [
+ "bunny-num 0.7.1",
  "sha2",
 ]
 
