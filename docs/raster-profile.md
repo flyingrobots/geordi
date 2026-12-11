@@ -35,6 +35,34 @@ defined by `div255(x) = (t + (t >> 8)) >> 8`, where `t = x + 128`.
 The opaque output's straight RGBA8 bytes equal its premultiplied bytes.
 Coverage generation is specified separately.
 
+## Closed line polygon coverage
+
+Close the last vertex to the first. Horizontal edges contribute no winding.
+Within each pixel, coverage is the exact area on which the signed winding
+number is nonzero. Oppositely directed visits cancel wherever they overlap.
+Clip integration to the frame before converting the area to a byte.
+
+Sweep each pixel row in horizontal bands. Split a band at vertices and edge
+intersections so the active edges have a fixed order. Walking from left to
+right, add +1 for an edge directed down and −1 for an edge directed up.
+Between a transition out of zero and the next return to zero, integrate the
+covered width. For a pixel column, clamp both boundary x coordinates to
+the column. Split either boundary where it crosses a column side. On each
+linear piece, its integral is its mean endpoint x times its change in y.
+Subtract the left boundary integral from the right and accumulate the
+result in the cell. Preserve fractional intersections exactly.
+
+For cell area A in squared raw units, coverage is
+floor(255 × A / 65536 + 1/2). Apply these bytes with the opaque frame's
+source-over span operation. Reversing or cyclically rotating a contour
+preserves the resulting bytes.
+
+A cell can store two signed quantities: a difference in band height for
+fully covered columns and a partial area for boundaries crossing the cell.
+Prefix-sum the height differences across the row. The final cell area is
+the partial area plus 256 times the running height. An edge outside the
+right side can still contribute full-column height inside the frame.
+
 ## Frame identity
 
 For `geordi-frame-hash/1`, feed SHA-256 the following bytes in order.
