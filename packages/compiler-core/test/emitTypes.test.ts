@@ -96,7 +96,7 @@ describe('toTypeIdentifier', () => {
     expect(toTypeIdentifier('', { ...DEFAULT_OPTS, emptyFallback: 'Empty' })).toBe('Empty');
   });
 
-  it.each(['', '   ', '9Name', 'bad-name', 'Name\n', 'class', 'implements', 'package'])(
+  it.each(['', '   ', '9Name', 'bad-name', 'Name\n', 'class', 'implements', 'package', '\u0558Name'])(
     'uses Anonymous for the invalid configured fallback %j',
     (emptyFallback) => {
       const options = { ...DEFAULT_OPTS, emptyFallback };

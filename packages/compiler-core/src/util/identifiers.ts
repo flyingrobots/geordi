@@ -1,3 +1,5 @@
+import { isIdentifierPart, isIdentifierStart, ScriptTarget } from 'typescript';
+
 export interface IdentifierOptions {
   /** Prefix to prepend when the generated identifier starts with a digit or other invalid TS start char */
   invalidStartPrefix: string;
@@ -50,7 +52,6 @@ export function cmpStr(a: string, b: string): number {
 }
 
 const IDENT_START_RE = /^[A-Za-z_$]/;
-const FALLBACK_IDENT_RE = /^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u;
 const NON_IDENT_RE = /[^A-Za-z0-9_$]+/g;
 
 /**
@@ -79,9 +80,17 @@ export function toTypeIdentifier(source: string, opts: IdentifierOptions = DEFAU
   // Step 6: empty fallback
   if (result.length === 0) {
     const fallback = opts.emptyFallback;
-    return typeof fallback === 'string' && FALLBACK_IDENT_RE.test(fallback) && !RESERVED.has(fallback)
-      ? fallback
-      : DEFAULT_EMPTY_FALLBACK;
+    if (typeof fallback !== 'string' || fallback.length === 0 || RESERVED.has(fallback)) {
+      return DEFAULT_EMPTY_FALLBACK;
+    }
+    // Use the emitter's TypeScript version, independent of the host's Unicode tables.
+    const valid = Array.from(fallback).every((character, index) => {
+      const code = character.codePointAt(0) ?? -1;
+      return index === 0
+        ? isIdentifierStart(code, ScriptTarget.ESNext)
+        : isIdentifierPart(code, ScriptTarget.ESNext);
+    });
+    return valid ? fallback : DEFAULT_EMPTY_FALLBACK;
   }
 
   // Step 4: invalid start char

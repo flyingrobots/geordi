@@ -16,7 +16,8 @@
     "dist"
   ],
   "dependencies": {
-    "@flyingrobots/geordi-core": "workspace:*"
+    "@flyingrobots/geordi-core": "workspace:*",
+    "typescript": "^6.0.3"
   },
   "scripts": {
     "build": "tsc",
@@ -33,7 +34,6 @@
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "fast-check": "^4.11.0",
-    "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }
 }
