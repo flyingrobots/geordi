@@ -16,3 +16,4 @@ workspace = true
 
 [dependencies]
 geordi-ir = { path = "../geordi-ir" }
+geordi-raster = { path = "../geordi-raster" }

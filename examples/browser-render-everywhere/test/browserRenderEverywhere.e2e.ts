@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { canonicalJsonPort, type JsonValue } from '@flyingrobots/geordi-core';
 import {
   parseRenderFixtureManifest,
@@ -18,6 +18,7 @@ import { compileGpvueSource } from '@flyingrobots/geordi-gpvue';
 declare global {
   interface Window {
     __geordiTextApiCalls?: string[];
+    __geordiUploads: WeakMap<HTMLCanvasElement, ImageData>;
   }
 }
 
@@ -59,7 +60,7 @@ interface CanvasSnapshot {
 
 interface CanvasFailure {
   readonly canvasCount: number;
-  readonly reason: 'canvas-count' | 'context-unavailable';
+  readonly reason: 'canvas-count' | 'context-unavailable' | 'frame-unavailable' | 'upload-mismatch';
 }
 
 type CanvasEvaluation = CanvasFailure | CanvasSnapshot;
@@ -85,7 +86,7 @@ interface StrictTextCanvasSnapshot {
 
 interface StrictTextCanvasFailure {
   readonly canvasCount: number;
-  readonly reason: 'blank' | 'canvas-count' | 'context-unavailable' | 'text-api-call';
+  readonly reason: 'blank' | 'canvas-count' | 'context-unavailable' | 'frame-unavailable' | 'upload-mismatch' | 'text-api-call';
   readonly textApiCalls: readonly string[];
 }
 
@@ -403,6 +404,27 @@ function assertStrictTextProbe(
   }
 }
 
+async function expectVisibleCanonicalFrame(canvas: Locator): Promise<void> {
+  const displayed = await canvas.screenshot();
+  const reference = await canvas.evaluateHandle((element: HTMLCanvasElement & { copyCanonicalRgba(): Uint8Array<ArrayBuffer> }) => {
+    const blank = element.cloneNode(false) as HTMLCanvasElement;
+    element.replaceWith(blank);
+    return { original: element, blank };
+  });
+  try {
+    const blank = await canvas.screenshot();
+    expect(displayed.equals(blank)).toBe(false);
+    await reference.evaluate(({ original, blank: surface }) => {
+      const rgba = original.copyCanonicalRgba();
+      surface.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba), surface.width, surface.height), 0, 0);
+    });
+    expect(await canvas.screenshot()).toEqual(displayed);
+  } finally {
+    await reference.evaluate(({ original, blank }) => { blank.replaceWith(original); });
+    await reference.dispose();
+  }
+}
+
 test('renders the shared hello-panel fixture with exact browser pixel probes', async ({ page }) => {
   const manifest = loadManifest();
   const compiledSceneSource = loadCompiledSceneSource();
@@ -424,6 +446,16 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     window.__geordiTextApiCalls = textApiCalls;
 
     const canvasPrototype = CanvasRenderingContext2D.prototype;
+    const uploads = new WeakMap<HTMLCanvasElement, ImageData>();
+    window.__geordiUploads = uploads;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Reflect.apply forwards the real canvas context.
+    const originalUpload = canvasPrototype.putImageData;
+    canvasPrototype.putImageData = function (image: ImageData, x: number, y: number, ...dirty: number[]) {
+      Reflect.apply(originalUpload, this, [image, x, y, ...dirty]);
+      if (x === 0 && y === 0 && dirty.length === 0) {
+        uploads.set(this.canvas, new ImageData(image.data.slice(), image.width, image.height));
+      }
+    };
     canvasPrototype.fillText = function fillTextSpy(
       this: CanvasRenderingContext2D,
       _text: string,
@@ -496,6 +528,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   });
 
   await page.goto('/');
+  await expect(page.getByText('Rectangles and strict text use canonical WebAssembly pixels. The Bunny wireframe uses Canvas 2D.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Geordi Render Everywhere' })).toBeVisible();
   expect(servedCompiledManifest).toBe(true);
   expect(servedCompiledScene).toBe(true);
@@ -520,9 +553,13 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(bunnyReport).toBeHidden();
   await expect(bunnyReport).toContainText('browser-canvas-wireframe-mesh');
   await expect(bunnyReport).toContainText('transformProfile=geordi-fixed-rate-rotation/1');
-  await expect(bunnyReport).toContainText(
-    'normalizedAxis=0.4866642633922876,0.8111071056538126,0.32444284226152503',
-  );
+  const axis = /normalizedAxis=([^ ]+)/u.exec((await bunnyReport.textContent()) ?? '')?.[1]?.split(',').map(Number);
+  // Bunny uses the engine's binary64 normalization, which can differ by a last bit.
+  expect(axis).toEqual([
+    expect.closeTo(0.4866642633922876, 15),
+    expect.closeTo(0.8111071056538126, 15),
+    expect.closeTo(0.32444284226152503, 15),
+  ]);
   await expect(bunnyReport).toContainText('vertices=1889');
   await expect(bunnyReport).toContainText('faces=3851');
   await expect(bunnyReport).toContainText(
@@ -582,7 +619,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(rectanglesButton).toHaveAttribute('aria-pressed', 'true');
   await expect(bunnyButton).toHaveAttribute('aria-pressed', 'false');
   await expect(textButton).toHaveAttribute('aria-pressed', 'false');
-  await expect(rendererMarker).toHaveText('browser-canvas');
+  await expect(rendererMarker).toHaveText('geordi-raster-wasm');
   await expect(rectanglePanel).toBeVisible();
   await expect(bunnyPanel).toBeHidden();
   await expect(textPanel).toBeHidden();
@@ -595,7 +632,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(rectanglePanel.getByText(manifest.runtimeProfile.requires.join(', '))).toBeVisible();
 
   const evaluation = await page.evaluate<CanvasEvaluation, readonly ProbeInput[]>((probes) => {
-    const canvases = document.querySelectorAll<HTMLCanvasElement>(
+    const canvases = document.querySelectorAll<HTMLCanvasElement & { copyCanonicalRgba(): Uint8Array }>(
       '[data-geordi-demo-panel="rectangles"]:not([hidden]) canvas[data-geordi-render-canvas="true"]',
     );
     if (canvases.length !== 1) {
@@ -606,16 +643,22 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     }
 
     const canvas = canvases.item(0);
-    const context = canvas.getContext('2d');
-    if (context === null) {
+    if (typeof canvas.copyCanonicalRgba !== 'function') {
       return {
         canvasCount: canvases.length,
-        reason: 'context-unavailable',
+        reason: 'frame-unavailable',
       };
     }
 
+    const pixels = canvas.copyCanonicalRgba();
+    const uploaded = window.__geordiUploads.get(canvas);
+    if (uploaded?.width !== canvas.width || uploaded.height !== canvas.height ||
+        pixels.length !== uploaded.data.length || !pixels.every((value, i) => value === uploaded.data[i])) {
+      return { canvasCount: canvases.length, reason: 'upload-mismatch', textApiCalls: window.__geordiTextApiCalls ?? [] };
+    }
     const samples = probes.map((probe): PixelSample => {
-      const data = context.getImageData(probe.x, probe.y, 1, 1).data;
+      const offset = (probe.y * canvas.width + probe.x) * 4;
+      const data = pixels.subarray(offset, offset + 4);
       return {
         id: probe.id,
         rgba: Array.from(data),
@@ -624,7 +667,6 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
       };
     });
 
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     let nonblank = false;
     for (let index = 0; index < pixels.length; index += 4) {
       const alpha = pixels[index + 3] ?? 0;
@@ -646,6 +688,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     };
   }, probeInputs(manifest.pixelProbes));
 
+  await expectVisibleCanonicalFrame(rectanglePanel.locator('canvas'));
   const snapshot = snapshotFromEvaluation(evaluation);
   expect(snapshot.canvasCount).toBe(1);
   expect(snapshot.width).toBe(manifest.canvas.width);
@@ -663,7 +706,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(textButton).toHaveAttribute('aria-pressed', 'true');
   await expect(rectanglesButton).toHaveAttribute('aria-pressed', 'false');
   await expect(bunnyButton).toHaveAttribute('aria-pressed', 'false');
-  await expect(rendererMarker).toHaveText('browser-canvas-outline-glyphs');
+  await expect(rendererMarker).toHaveText('browser-wasm-outline-glyphs');
   await expect(textPanel).toBeVisible();
   await expect(rectanglePanel).toBeHidden();
   await expect(bunnyPanel).toBeHidden();
@@ -676,7 +719,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     readonly StrictTextProbeInput[]
   >((probes) => {
     const textApiCalls = window.__geordiTextApiCalls ?? [];
-    const canvases = document.querySelectorAll<HTMLCanvasElement>(
+    const canvases = document.querySelectorAll<HTMLCanvasElement & { copyCanonicalRgba(): Uint8Array }>(
       '[data-geordi-demo-panel="text"]:not([hidden]) canvas[data-geordi-strict-text-canvas="true"]',
     );
     if (canvases.length !== 1) {
@@ -688,18 +731,23 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     }
 
     const canvas = canvases.item(0);
-    const context = canvas.getContext('2d');
-    if (context === null) {
+    if (typeof canvas.copyCanonicalRgba !== 'function') {
       return {
         canvasCount: canvases.length,
-        reason: 'context-unavailable',
+        reason: 'frame-unavailable',
         textApiCalls,
       };
     }
 
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const pixels = canvas.copyCanonicalRgba();
+    const uploaded = window.__geordiUploads.get(canvas);
+    if (uploaded?.width !== canvas.width || uploaded.height !== canvas.height ||
+        pixels.length !== uploaded.data.length || !pixels.every((value, i) => value === uploaded.data[i])) {
+      return { canvasCount: canvases.length, reason: 'upload-mismatch', textApiCalls: window.__geordiTextApiCalls ?? [] };
+    }
     const probeSamples = probes.map((probe): StrictTextProbeSample => {
-      const data = context.getImageData(probe.x, probe.y, 1, 1).data;
+      const offset = (probe.y * canvas.width + probe.x) * 4;
+      const data = pixels.subarray(offset, offset + 4);
       return {
         ...probe,
         rgba: Array.from(data),
@@ -755,6 +803,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
       width: canvas.width,
     };
   }, strictTextProbeInputs(strictTextProbePolicy.probes));
+  await expectVisibleCanonicalFrame(textPanel.locator('canvas'));
   const strictTextSnapshot = strictTextSnapshotFromEvaluation(strictTextEvaluation);
   expect(strictTextProbePolicy.fixtureId).toBe(strictTextFixture.id);
   expect(strictTextProbePolicy.evidencePackId).toBe(
@@ -789,7 +838,7 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
   await expect(textReport).toBeHidden();
   await textPanel.getByText('Text metadata').click();
   await expect(textReport).toBeVisible();
-  await expect(textReport).toContainText('browser-canvas-outline-glyphs');
+  await expect(textReport).toContainText('browser-wasm-outline-glyphs');
   await expect(textReport).toContainText(`fixtureId=${strictTextFixture.id}`);
   await expect(textReport).toContainText(`fixtureHash=${artifactHash(strictTextFixtureSource)}`);
   await expect(textReport).toContainText(`fontPackPath=${strictTextFixture.fontPackPath}`);

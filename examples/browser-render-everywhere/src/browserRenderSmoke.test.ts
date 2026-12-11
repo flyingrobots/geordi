@@ -6,12 +6,9 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { canonicalJsonPort, type JsonObject, type JsonValue } from '@flyingrobots/geordi-core';
 import {
   parseRenderFixtureStrictTextFixtureManifest,
-  parseRenderFixtureStrictTextOutlineEvidencePack,
   RenderFixtureArtifactValidationError,
-  RenderFixtureInvalidStrictTextEvidenceCoverageError,
-  RenderFixtureInvalidStrictTextEvidenceLineBoxError,
 } from '@flyingrobots/geordi-render-fixture';
-import { GeordiRuntimeUnsupportedProfileError } from '@flyingrobots/geordi-runtime-webgl';
+import { BrowserRectangleRasterError } from './rectangleWasm.js';
 import {
   BrowserHarnessStrictTextFontPackRejectedError,
   BrowserHarnessStrictTextFontReferenceRejectedError,
@@ -25,7 +22,6 @@ import {
   renderBrowserFixture,
   type BrowserHarnessFetchText,
 } from './browserRenderSmoke.js';
-import { renderStrictTextOutlineGlyphsToCanvas } from './strictTextRender.js';
 
 interface CanvasCall {
   readonly args: readonly (number | string)[];
@@ -238,21 +234,18 @@ function installHashingCrypto(): void {
   });
 }
 
-function makeFixtureFetchText(options: FixtureFetchTextOptions = {}): BrowserHarnessFetchText {
+function fixtureTransport(options: FixtureFetchTextOptions = {}) {
   const fixtureName = options.fixtureName ?? HELLO_PANEL_FIXTURE;
-  const sceneSource = options.sceneSource ?? fixtureSource('scene.geordi.json', fixtureName);
-  const sources = new Map<string, string>([
-    ['fixture.json', fixtureSource('fixture.json', fixtureName)],
-    ['scene.geordi.json', sceneSource],
-  ]);
-
-  return (url: string): Promise<string> => {
-    const source = sources.get(url);
-    if (source === undefined) {
-      throw new BrowserRenderSmokeTestError(url);
-    }
-
-    return Promise.resolve(source);
+  return {
+    fetchText: (url: string) => {
+      expect(url).toBe('fixture.json');
+      return Promise.resolve(fixtureSource('fixture.json', fixtureName));
+    },
+    fetchScene: (url: string) => {
+      expect(url).toBe('scene.geordi.json');
+      const scene = options.sceneSource ?? fixtureSource('scene.geordi.json', fixtureName);
+      return Promise.resolve(new TextEncoder().encode(scene).buffer);
+    },
   };
 }
 
@@ -267,8 +260,8 @@ function makeStrictTextFetchText(sources: ReadonlyMap<string, string>): BrowserH
   };
 }
 
-function sha256ArtifactHash(source: string): Promise<string> {
-  return Promise.resolve(sha256ArtifactHashSync(source));
+function sha256ArtifactHash(bytes: Uint8Array): Promise<string> {
+  return Promise.resolve(`sha256:${createHash('sha256').update(bytes).digest('hex')}`);
 }
 
 function sha256ArtifactHashSync(source: string): string {
@@ -354,7 +347,11 @@ describe('browser render smoke', () => {
         manifestUrl: 'fixture.json',
         sceneUrl: 'scene.geordi.json',
       },
-      fetchText: makeFixtureFetchText(),
+      ...fixtureTransport(),
+      render: (bytes) => {
+        expect(bytes).toEqual(new TextEncoder().encode(fixtureSource('scene.geordi.json', HELLO_PANEL_FIXTURE)));
+        return Promise.resolve(canvas);
+      },
       hashArtifact: sha256ArtifactHash,
     });
 
@@ -362,9 +359,7 @@ describe('browser render smoke', () => {
     expect(result.ir.scene.width).toBe(640);
     expect(result.ir.scene.height).toBe(360);
     expect(result.canvas).toBe(canvas);
-    expect(canvas.width).toBe(640);
-    expect(canvas.height).toBe(360);
-    expect(context.calls.filter((call) => call.name === 'fill')).toHaveLength(8);
+
   });
 
   it('rejects invalid IR with a custom browser harness error', async () => {
@@ -382,7 +377,7 @@ describe('browser render smoke', () => {
           manifestUrl: 'fixture.json',
           sceneUrl: 'scene.geordi.json',
         },
-        fetchText: makeFixtureFetchText({ sceneSource: invalidSceneSource }),
+        ...fixtureTransport({ sceneSource: invalidSceneSource }),
         hashArtifact: sha256ArtifactHash,
       }),
     ).rejects.toBeInstanceOf(BrowserHarnessInvalidIrError);
@@ -409,7 +404,7 @@ describe('browser render smoke', () => {
           manifestUrl: 'fixture.json',
           sceneUrl: 'scene.geordi.json',
         },
-        fetchText: makeFixtureFetchText({ sceneSource: mismatchedSceneSource }),
+        ...fixtureTransport({ sceneSource: mismatchedSceneSource }),
         hashArtifact: sha256ArtifactHash,
       }),
     ).rejects.toBeInstanceOf(RenderFixtureArtifactValidationError);
@@ -419,7 +414,7 @@ describe('browser render smoke', () => {
     expect(context.calls).toHaveLength(0);
   });
 
-  it('rejects unsupported fixture requirements before drawing', async () => {
+  it('propagates a renderer refusal before drawing', async () => {
     const context = new FakeCanvasContext2D();
     const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
     installCanvasDocument(canvas);
@@ -430,10 +425,11 @@ describe('browser render smoke', () => {
           manifestUrl: 'fixture.json',
           sceneUrl: 'scene.geordi.json',
         },
-        fetchText: makeFixtureFetchText({ fixtureName: UNSUPPORTED_STRICT_TEXT_FIXTURE }),
+        ...fixtureTransport({ fixtureName: UNSUPPORTED_STRICT_TEXT_FIXTURE }),
+        render: () => Promise.reject(new BrowserRectangleRasterError('Unsupported profile')),
         hashArtifact: sha256ArtifactHash,
       }),
-    ).rejects.toBeInstanceOf(GeordiRuntimeUnsupportedProfileError);
+    ).rejects.toBeInstanceOf(BrowserRectangleRasterError);
 
     expect(canvas.width).toBe(0);
     expect(canvas.height).toBe(0);
@@ -497,109 +493,6 @@ describe('browser render smoke', () => {
     expect(context.calls).toHaveLength(0);
   });
 
-  it('renders strict text outline glyphs from evidence without canvas text APIs', () => {
-    const context = new FakeCanvasContext2D();
-    const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
-    installCanvasDocument(canvas);
-    const fixture = parseRenderFixtureStrictTextFixtureManifest(
-      strictTextFixtureSource('geordi.strict-text.geordi.json'),
-    );
-    const evidence = parseRenderFixtureStrictTextOutlineEvidencePack(
-      strictTextFixtureSource('geordi.outline-evidence.geordi.json'),
-    );
-
-    const result = renderStrictTextOutlineGlyphsToCanvas(fixture, evidence);
-
-    expect(result.canvas).toBe(canvas);
-    expect(canvas.width).toBe(192);
-    expect(canvas.height).toBe(64);
-    expect(result.report).toMatchObject({
-      drawGlyphCount: 6,
-      evidenceKind: 'outlinePaths',
-      fixtureId: 'render-everywhere:strict-text:geordi',
-      glyphCount: 6,
-      rendererName: 'browser-canvas-outline-glyphs',
-    });
-    expect(result.report.commandCount).toBeGreaterThan(0);
-    expect(context.fillStyle).toBe('rgba(17, 24, 39, 1)');
-    expect(context.calls.map((call) => call.name)).toEqual(
-      expect.arrayContaining([
-        'save',
-        'beginPath',
-        'moveTo',
-        'lineTo',
-        'quadraticCurveTo',
-        'closePath',
-        'fill',
-        'restore',
-      ]),
-    );
-    expect(context.calls.some((call) => call.name === 'fillText')).toBe(false);
-    expect(context.calls.some((call) => call.name === 'strokeText')).toBe(false);
-    expect(context.calls.some((call) => call.name === 'measureText')).toBe(false);
-  });
-
-  it('rejects missing strict text glyph evidence before direct canvas drawing', () => {
-    const context = new FakeCanvasContext2D();
-    const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
-    installCanvasDocument(canvas);
-    const fixture = parseRenderFixtureStrictTextFixtureManifest(
-      strictTextFixtureSource('geordi.strict-text.geordi.json'),
-    );
-    const evidence = parseRenderFixtureStrictTextOutlineEvidencePack(
-      strictTextFixtureSource(
-        'failures/missing-glyph-evidence.outline-evidence.geordi.json',
-      ),
-    );
-
-    expect(() => renderStrictTextOutlineGlyphsToCanvas(fixture, evidence)).toThrow(
-      RenderFixtureInvalidStrictTextEvidenceCoverageError,
-    );
-    expect(canvas.width).toBe(0);
-    expect(canvas.height).toBe(0);
-    expect(context.calls).toHaveLength(0);
-  });
-
-  it('rejects unreferenced strict text glyph evidence before direct canvas drawing', () => {
-    const context = new FakeCanvasContext2D();
-    const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
-    installCanvasDocument(canvas);
-    const fixture = parseRenderFixtureStrictTextFixtureManifest(
-      strictTextFixtureSource('geordi.strict-text.geordi.json'),
-    );
-    const evidence = parseRenderFixtureStrictTextOutlineEvidencePack(
-      strictTextFixtureSource(
-        'failures/unknown-glyph-evidence.outline-evidence.geordi.json',
-      ),
-    );
-
-    expect(() => renderStrictTextOutlineGlyphsToCanvas(fixture, evidence)).toThrow(
-      RenderFixtureInvalidStrictTextEvidenceCoverageError,
-    );
-    expect(canvas.width).toBe(0);
-    expect(canvas.height).toBe(0);
-    expect(context.calls).toHaveLength(0);
-  });
-
-  it('rejects strict text evidence outside line boxes before direct canvas drawing', () => {
-    const context = new FakeCanvasContext2D();
-    const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
-    installCanvasDocument(canvas);
-    const fixture = parseRenderFixtureStrictTextFixtureManifest(
-      strictTextFixtureSource('failures/bad-line-box.strict-text.geordi.json'),
-    );
-    const evidence = parseRenderFixtureStrictTextOutlineEvidencePack(
-      strictTextFixtureSource('geordi.outline-evidence.geordi.json'),
-    );
-
-    expect(() => renderStrictTextOutlineGlyphsToCanvas(fixture, evidence)).toThrow(
-      RenderFixtureInvalidStrictTextEvidenceLineBoxError,
-    );
-    expect(canvas.width).toBe(0);
-    expect(canvas.height).toBe(0);
-    expect(context.calls).toHaveLength(0);
-  });
-
   it('loads and renders strict text fixture mode from fixture and evidence assets', async () => {
     const context = new FakeCanvasContext2D();
     const canvas = makeCanvas(context as object as CanvasRenderingContext2D);
@@ -625,10 +518,11 @@ describe('browser render smoke', () => {
         fixtureUrl,
       },
       fetchText: makeStrictTextFetchText(sources),
+      render: () => Promise.resolve(canvas),
     });
 
     expect(result.canvas).toBe(canvas);
-    expect(result.report.rendererName).toBe('browser-canvas-outline-glyphs');
+    expect(result.report.rendererName).toBe('browser-wasm-outline-glyphs');
     expect(result.report.evidencePackId).toBe('render-everywhere:strict-text:geordi:outline-evidence');
     expect(result.metadata).toMatchObject({
       evidenceHash: sha256ArtifactHashSync(evidenceSource),
@@ -641,7 +535,7 @@ describe('browser render smoke', () => {
       glyphRunHash: sha256CanonicalJson(fixture.glyphRuns),
       lineBoxHash: sha256CanonicalJson(fixture.lineBoxes),
       positionEncoding: 'geordi-fixed-26.6/1',
-      rendererName: 'browser-canvas-outline-glyphs',
+      rendererName: 'browser-wasm-outline-glyphs',
       semanticTextAffectsPixels: false,
       semanticTextRole: 'non-rendering metadata; pixels follow glyph evidence',
       semanticTextSource: 'GEORDI',
@@ -671,11 +565,12 @@ describe('browser render smoke', () => {
         fixtureUrl,
       },
       fetchText: makeStrictTextFetchText(sources),
+      render: () => Promise.resolve(canvas),
     });
     const native = nativeStrictTextMetadata();
 
     expect(native.rendererName).toBe('rust-software-outline-glyphs');
-    expect(browser.metadata.rendererName).toBe('browser-canvas-outline-glyphs');
+    expect(browser.metadata.rendererName).toBe('browser-wasm-outline-glyphs');
     expect(native).toMatchObject(browserStrictTextParityFields(browser.metadata));
     expect(native.smoke).toBe('passed');
   }, 30_000);
