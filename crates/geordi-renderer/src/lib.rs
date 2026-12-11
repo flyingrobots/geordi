@@ -1083,7 +1083,7 @@ fn append_strict_text_glyph(
             }
             "quadTo" => path.quad_to(point("cx", "cy")?, point("x", "y")?),
             "cubicTo" => {
-                path.cubic_to(point("cx1", "cy1")?, point("cx2", "cy2")?, point("x", "y")?)
+                path.cubic_to(point("cx1", "cy1")?, point("cx2", "cy2")?, point("x", "y")?);
             }
             "closePath" => path.close(),
             op => return Err(GeordiStrictTextRenderError::unsupported_command(op)),
@@ -1422,7 +1422,9 @@ mod tests {
             (536_870_911, i32::MAX - 3),
         ] {
             assert_eq!(
-                super::raster_coord_from_26_6(value).map(|c| c.raw()).ok(),
+                super::raster_coord_from_26_6(value)
+                    .map(super::RasterCoord::raw)
+                    .ok(),
                 Some(raw)
             );
         }
