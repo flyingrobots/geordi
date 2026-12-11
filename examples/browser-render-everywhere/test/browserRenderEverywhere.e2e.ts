@@ -431,7 +431,9 @@ test('renders the shared hello-panel fixture with exact browser pixel probes', a
     const originalUpload = canvasPrototype.putImageData;
     canvasPrototype.putImageData = function (image: ImageData, x: number, y: number, ...dirty: number[]) {
       Reflect.apply(originalUpload, this, [image, x, y, ...dirty]);
-      if (x === 0 && y === 0 && dirty.length === 0) uploads.set(this.canvas, image);
+      if (x === 0 && y === 0 && dirty.length === 0) {
+        uploads.set(this.canvas, new ImageData(image.data.slice(), image.width, image.height));
+      }
     };
     canvasPrototype.fillText = function fillTextSpy(
       this: CanvasRenderingContext2D,
