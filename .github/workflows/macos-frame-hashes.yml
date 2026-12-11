@@ -1,0 +1,30 @@
+name: macOS native frame hashes
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/*.rs'
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-frame-hashes:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build the native renderer with the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo build --locked -p native-render-everywhere
+      - name: Compare every native frame with the shared manifest
+        shell: bash
+        run: node scripts/native-frame-hashes.mjs | node scripts/check-frame-hashes.mjs

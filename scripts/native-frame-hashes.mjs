@@ -1,0 +1,33 @@
+// Render each native fixture named by the shared golden manifest.
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+
+import { parseJson } from './lib/contract-gate/json.mjs';
+
+const root = 'fixtures/render-everywhere';
+const [, ...entries] = parseJson(readFileSync(join(root, 'frame-hashes.geordi.json'), 'utf8'));
+const wanted = new Set(entries.map(entry => entry.id));
+const fixtures = new Map();
+
+function indexFixtures(directory) {
+  for (const file of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, file.name);
+    if (file.isDirectory()) {
+      indexFixtures(path);
+    } else if (file.isFile() && (file.name === 'fixture.json' || file.name.endsWith('.strict-text.geordi.json'))) {
+      const { id } = parseJson(readFileSync(path, 'utf8'));
+      if (!wanted.has(id)) continue;
+      if (fixtures.has(id)) throw new Error(`Multiple native fixtures declare ${id}`);
+      fixtures.set(id, basename(path) === 'fixture.json' ? dirname(path) : path);
+    }
+  }
+}
+
+indexFixtures(root);
+const binary = resolve(process.env.CARGO_TARGET_DIR ?? 'target', 'debug/native-render-everywhere');
+for (const { id } of entries) {
+  const path = fixtures.get(id);
+  if (!path) throw new Error(`No native fixture declares ${id}`);
+  execFileSync(binary, ['--frame-hash', path], { stdio: 'inherit' });
+}

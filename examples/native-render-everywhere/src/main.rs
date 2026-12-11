@@ -123,14 +123,24 @@ fn run_from_env(args: impl IntoIterator<Item = OsString>) -> Result<(), NativeAp
             Ok(())
         }
         NativeMode::FrameHash => {
-            let loaded = load_fixture(&args.fixture_dir)?;
-            writeln!(
-                io::stdout().lock(),
-                "{} {}",
-                loaded.manifest.id,
-                loaded.image.frame_hash()?
-            )
-            .map_err(NativeOutputError::new)?;
+            let (id, image) = if args
+                .fixture_dir
+                .extension()
+                .is_some_and(|ext| ext == "json")
+            {
+                let path = resolve_strict_text_argument_path(&args.fixture_dir)?;
+                let fixture = load_geordi_strict_text_fixture_manifest(&path)?;
+                let evidence = load_geordi_strict_text_outline_evidence_pack(
+                    derive_strict_text_outline_evidence_path(&path)?,
+                )?;
+                let result = render_strict_text_outline_glyphs_to_image(&fixture, &evidence)?;
+                (fixture.id, result.image)
+            } else {
+                let loaded = load_fixture(&args.fixture_dir)?;
+                (loaded.manifest.id, loaded.image)
+            };
+            writeln!(io::stdout().lock(), "{id} {}", image.frame_hash()?)
+                .map_err(NativeOutputError::new)?;
             Ok(())
         }
         NativeMode::Smoke => {
