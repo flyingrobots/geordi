@@ -96,6 +96,9 @@ under `packages/`, except CG-TS-21, which runs over this repository. Requirement
 | CG-TS-19 | An import that links to workspace sources | `GEORDI_E_CONTRACT_GATE_SNAPSHOT`: resolves outside `node_modules` | `an import that resolves to a workspace symlink outside node_modules fails closed` |
 | CG-TS-20 | A `types` export with no source | `GEORDI_E_CONTRACT_GATE_SNAPSHOT` | `an exported type that maps to no source fails closed` |
 | CG-TS-21 | This repository from git | `--base HEAD --head HEAD`: exit 0, no differences, ten package contracts | `this repository's published packages are snapshotted from a git tree extracted blob by blob` |
+| CG-TS-22 | Freeze one package | The named decision and draft-to-frozen record permit the freeze. Unrelated packages remain draft. | `a package freeze uses its own evidence and requires a draft-to-frozen status record` |
+| CG-TS-23 | Incompatible release | A patch or stable minor cannot authorize a breaking change. A higher pre-1 minor needs a breaking record. A major raise needs records on both keys. | `a frozen 0.x package requires a higher minor for a breaking change` and `a frozen stable package needs a higher major with records for both contract keys` |
+| CG-TS-24 | Invalid override or removed package | Unpublished or duplicate overrides and blank evidence are invalid. A frozen package cannot disappear or lose its decision across a release. | `invalid package freeze decisions fail registry validation` and `a frozen package cannot disappear, lose its freeze or move backwards` |
 
 ## Base selection
 

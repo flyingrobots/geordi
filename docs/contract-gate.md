@@ -31,11 +31,11 @@ lists four kinds of entry:
   directory is one contract, `<x-schema-id>/<major of x-schema-version>`, compared by its schema.
 - **`typescriptPackages`**: the published TypeScript packages. Each `packages/*/package.json`
   without `"private": true` is one contract, `<package name>/<major version>`, such as
-  `@flyingrobots/geordi-core/0`, compared by its public TypeScript API. The member's status is
-  `draft` and applies to every package; the schema allows nothing else, because no version model
-  for freezing a package API exists yet (flyingrobots/geordi#224). Marking a package `private`, renaming it, raising its major
-  version or removing the member removes the contract, which needs a change record like any other
-  removal.
+  `@flyingrobots/geordi-core/0`, compared by its public TypeScript API. The group defaults to
+  `draft`. Its optional `overrides` array records individual package freezes. Each override gives
+  the exact published `package` name, `"status": "frozen"`, and nonblank `statusEvidence`
+  quoting or locating the maintainer's decision. Duplicate and unpublished names are errors.
+  The live registry currently has no overrides.
 - **`ungated`**: a public contract the gate does not compare yet, with its documented status and
   the reason. The gate prints these entries as `coverage` lines with `gated: false`, so the gap
   shows in every run.
@@ -67,7 +67,7 @@ It refuses these:
 
 ### Raising a version
 
-To change a frozen contract incompatibly:
+To change a frozen schema-backed contract incompatibly:
 
 1. Add `name/N+1` as a new entry, with its own schema and examples.
 2. Mark `name/N` as `superseded`, with `"supersededBy": "name/N+1"`.
@@ -75,6 +75,27 @@ To change a frozen contract incompatibly:
 4. Move the live surfaces (`diagnostics`, `rustApi`) to the new entry.
 5. Add two change records: one for the new version, and one for the old version that states the
    status change.
+
+#### TypeScript packages
+
+Package API history uses the published name and major as its record key. Existing change records
+keep their meaning. Compatibility additionally depends on the package's release line in
+`package.json`: for pre-1.0 packages the line is `0.minor`; from 1.0 onward it is the major.
+Prerelease identifiers and build metadata do not change a line. The gate compares the complete
+public TypeScript API when the key stays the same.
+
+| Frozen base | Head release | Required evidence for a breaking change |
+| --- | --- | --- |
+| `0.9.2` | `0.9.3` | Refused even with a breaking record. Both releases are on line `0.9`. |
+| `0.9.2` | `0.10.0` | A breaking record for the same `<package>/0` key. |
+| `1.2.3` | `1.3.0` | Refused even with a breaking record. Both releases are on line `1`. |
+| `0.9.2` or `1.2.3` | `2.0.0` | A breaking removal record for the old key and a new-contract record for `<package>/2`. The same named package must still be published and frozen. |
+
+A package has no schema or example files to retain as superseded. The base Git tree and immutable
+change records preserve the earlier release. Dropping the freeze, removing or renaming the package,
+making it private, and moving back to an earlier compatibility line all fail for a frozen package.
+Within the same line, an additive change still needs its ordinary change record. A freeze itself
+needs a record stating the transition from `draft` to `frozen`.
 
 ## Surfaces
 

@@ -1,0 +1,8 @@
+{
+  "$schema": "../../schemas/geordi-contract-registry/change-record.schema.json",
+  "contract": "geordi.contract_registry.registry/1",
+  "change": "additive",
+  "summary": "Registry schema 1.2.0 accepts optional per-package frozen status overrides with decision evidence. Existing package contract keys and historical change records are unchanged.",
+  "why": "The gate needs an explicit maintainer decision before it enforces package release compatibility.",
+  "references": ["flyingrobots/geordi#224"]
+}
