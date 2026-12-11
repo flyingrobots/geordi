@@ -4,15 +4,18 @@
   <img src="assets/geordi-readme-logo.svg" alt="Geordi animated logo" width="460">
 </p>
 
-**Deterministic scene IR and render proof tooling for portable GPU-native UI.**
+**A portable scene format for rendering the same canonical pixels across hosts.**
 
 Geordi is a compile target, artifact contract, and render-everywhere proof system. It sits between
 UI authoring tools and runtimes, producing explicit scene artifacts with deterministic geometry,
 asset identity, feature requirements, receipts, and validation boundaries.
 
-Geordi is not a framework and not a DOM/CSS compatibility layer. The public claim is narrower and
-more useful: a renderer should consume a versioned Geordi artifact, reject unsupported capabilities
-loudly, and produce behavior that can be proven across runtimes.
+For the same canonical input and declared profile, conforming renderers must emit identical RGBA8
+bytes or explicitly refuse the profile. A frame-hash check compares the entire canonical frame.
+Bunny defines the arithmetic and rendering rules. A CPU, WASM or GPU implementation can satisfy
+them. The planned HTML and CSS subset will use this same contract. The current rectangle, mesh and strict-text gates establish the narrower claims listed below.
+See the [render law](docs/design/2026-11-render-law.md#decision) and its
+[first milestone](https://github.com/flyingrobots/geordi/issues/77).
 
 ## Current Status
 

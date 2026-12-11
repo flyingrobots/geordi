@@ -99,9 +99,15 @@ dangerous to duplicate.
 | Glyph metrics | Prefer Rust/WASM once metrics become part of a deterministic contract. |
 | Glyph outline extraction | Prefer Rust/WASM; duplicated outline extraction is high drift risk. |
 | Text shaping | Prefer one canonical engine if Geordi later supports shaping beyond positioned glyph evidence. |
-| Rasterization and reference rendering | Prefer Rust/native first; add WASM if browser reference proof needs it. |
+| Rasterization and reference rendering | Use the reference rasterizer through WASM for the planned browser parity path. |
 | Pixel diff and proof tooling | Prefer shared deterministic kernels when comparison semantics become complex. |
 | Nontrivial binary normalization | Consider Rust/WASM if canonical binary or hash preparation grows beyond simple JSON hashing. |
+
+The [browser raster milestone](https://github.com/flyingrobots/geordi/issues/95) brings the native
+reference implementation to the browser via WASM. TypeScript still owns artifact intake and host
+integration. Under the [render law](2026-11-render-law.md#decision), a backend may use a different
+implementation if it satisfies the same semantics and reproduces canonical output. This browser
+milestone concerns rasterization. Ordinary TypeScript fixture validation has no WASM dependency.
 
 Strict positioned glyph-run text currently avoids runtime shaping. It should not introduce a shaping
 WASM dependency until the milestone explicitly adds shaping as a supported claim.
@@ -183,7 +189,7 @@ If the answer is yes, consider Rust/WASM or another shared implementation strate
 | Parse OpenType tables | Rust core, optional WASM package for TypeScript runtimes. |
 | Extract glyph outlines | Rust core, optional WASM package. |
 | Shape complex text | One canonical engine if the feature is added. |
-| Produce pixel-perfect reference output | Rust reference path first; WASM only if browser proof requires it. |
+| Produce pixel-perfect reference output | Rust reference path first; WASM for the planned browser reference path; other conforming implementations may reproduce the same canonical output. |
 | Walk fixture JSON for docs or tests | TypeScript native. |
 
 ## Generated Contract Rule
