@@ -8,6 +8,8 @@ import {
   mountStrictTextCanvas,
 } from './domShell.js';
 import {
+  BrowserHarnessStrictTextOutlineEvidenceRejectedError,
+  BrowserHarnessStrictTextFixtureRejectedError,
   createBrowserFetchText,
   rejectBrowserStrictTextFixture,
   renderBrowserFixture,
@@ -26,6 +28,7 @@ import { HELLO_PANEL_FIXTURE_ASSETS } from './fixtureAssets.js';
 import { createBrowserHarnessStatus } from './harnessModel.js';
 import {
   GEORDI_STRICT_TEXT_RENDER_ASSETS,
+  DIGITS_STRICT_TEXT_RENDER_ASSETS,
   UNSUPPORTED_RUNTIME_SHAPING_STRICT_TEXT_ASSETS,
 } from './strictTextAssets.js';
 
@@ -46,7 +49,8 @@ async function startBrowserHarness(): Promise<void> {
     fetchText,
   });
   const text = await renderBrowserStrictTextFixture({
-    assets: GEORDI_STRICT_TEXT_RENDER_ASSETS,
+    assets: new URLSearchParams(location.search).get('textFixture') === 'text-0123'
+      ? DIGITS_STRICT_TEXT_RENDER_ASSETS : GEORDI_STRICT_TEXT_RENDER_ASSETS,
     fetchText,
   });
   const bunny = await renderBunnyFixtureFrame(STANFORD_BUNNY_ASSETS, 0, fetchText);
@@ -60,7 +64,7 @@ async function startBrowserHarness(): Promise<void> {
     shell.textCanvasSlot,
     text.canvas,
     shell.textReport,
-    strictTextReportText(text.metadata),
+    strictTextReportText(text.metadata) + ` frameHash=${text.canvas.getAttribute('data-frame-hash') ?? ''}`,
   );
   const bunnyReport = mountBunnyCanvas(
     shell.bunnyCanvasSlot,
@@ -141,7 +145,9 @@ async function mountHarness(): Promise<void> {
     await startBrowserHarness();
   } catch (error) {
     mountBrowserHarnessFailure(document.querySelector<HTMLElement>('#app'),
-      error instanceof BrowserRectangleRasterError ? error.message : 'Render failed');
+      error instanceof Error ? error.message : 'Render failed',
+      error instanceof BrowserHarnessStrictTextOutlineEvidenceRejectedError || error instanceof BrowserHarnessStrictTextFixtureRejectedError
+        ? error.source.name : undefined);
   }
 }
 

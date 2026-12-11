@@ -51,7 +51,7 @@ They do not change the renderer's numerical profile.
 Build and exercise the same release binary that hosts load.
 
 ```sh
-cargo build --locked -p geordi-raster-wasm --target wasm32-unknown-unknown --release
+cargo build --locked -p geordi-raster-wasm --target wasm32-unknown-unknown --profile browser-wasm
 node --test crates/geordi-raster-wasm/abi.test.mjs
 cargo test --locked -p geordi-raster-wasm
 ```

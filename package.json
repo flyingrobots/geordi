@@ -9,7 +9,7 @@
     "examples/*"
   ],
   "scripts": {
-    "build:wasm": "cargo build --locked -p geordi-raster-wasm --target wasm32-unknown-unknown --release --target-dir target && node scripts/stage-raster-wasm.mjs",
+    "build:wasm": "cargo build --locked -p geordi-raster-wasm --target wasm32-unknown-unknown --profile browser-wasm --target-dir target && node scripts/stage-raster-wasm.mjs",
     "build": "turbo run build",
     "dev": "turbo run dev",
     "test": "turbo run test && pnpm test:profunctor-page-target:artifacts && pnpm test:profunctor-page-typecheck-gate && pnpm test:lint-rules && pnpm test:research:taffy-wasm32 && pnpm test:research:rustybuzz-wasm32 && pnpm test:contracts",
