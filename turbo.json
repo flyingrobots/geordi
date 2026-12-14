@@ -6,6 +6,21 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "@flyingrobots/geordi-example-browser-render-everywhere#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/Cargo.toml",
+        "$TURBO_ROOT$/Cargo.lock",
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/.cargo/**",
+        "$TURBO_ROOT$/crates/{geordi-ir,geordi-raster,geordi-raster-wasm,geordi-renderer}/**",
+        "$TURBO_ROOT$/fixtures/render-everywhere/**",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/scripts/stage-raster-wasm.mjs"
+      ]
+    },
     "dev": {
       "cache": false,
       "persistent": true
