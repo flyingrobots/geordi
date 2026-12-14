@@ -694,14 +694,14 @@ stderr. The gate is described in [`contract-gate.md`](./contract-gate.md).
 ### `GEORDI_E_CONTRACT_FROZEN_BREAKING`
 
 **Severity**: Error
-**Message**: A frozen contract changed in a breaking (or unknown) way without a version raise
-**Fix**: Raise the version: add `name/N+1`, mark `name/N` superseded, and keep its schema and examples. See `docs/contract-gate.md`.
+**Message**: A frozen contract changed incompatibly, or a frozen pre-1.0 package moved back to an earlier compatibility line.
+**Fix**: For a package, keep its existing API and release line, or publish the incompatible API on a higher pre-1.0 minor or a higher major with the required change records. For a schema-backed contract, add the new version, mark the old version superseded, and keep its schema and examples. See [raising a version](./contract-gate.md#raising-a-version).
 
 ### `GEORDI_E_CONTRACT_FROZEN_REMOVED`
 
 **Severity**: Error
-**Message**: A frozen contract was removed from the registry instead of being superseded
-**Fix**: Mark the contract `superseded` by a higher version instead of removing it.
+**Message**: A frozen contract was removed without a valid successor.
+**Fix**: Keep a frozen package published under its original name, or publish a higher major under that name with its freeze and both change records. For a schema-backed contract, retain the old entry and mark it superseded by a higher version.
 
 ### `GEORDI_E_CONTRACT_STATUS_INVALID`
 
