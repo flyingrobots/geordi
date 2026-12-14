@@ -38,8 +38,8 @@ pub(super) fn fixed_from_f64(value: f64) -> Option<FixedQ32_32> {
 
 /// Converts a Q32.32 value to binary64, exactly when its raw magnitude is at most `2^53`.
 ///
-/// Larger raw values round once to the nearest binary64 value. The demo uses this only for pixel
-/// coordinates, which a 512-pixel viewport keeps far below that limit.
+/// Larger raw values round once to the nearest binary64 value. The Stanford mesh and its projected
+/// pixel coordinates both stay below that limit.
 pub(super) fn fixed_to_f64(value: FixedQ32_32) -> f64 {
     #[expect(
         clippy::cast_precision_loss,

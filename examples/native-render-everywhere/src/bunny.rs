@@ -473,8 +473,21 @@ struct BunnyMeshAssetManifest {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct BunnyMeshAssetBounds {
-    max: [f64; 3],
-    min: [f64; 3],
+    #[serde(deserialize_with = "deserialize_bound")]
+    max: [geordi_mesh::ManifestCoordinate; 3],
+    #[serde(deserialize_with = "deserialize_bound")]
+    min: [geordi_mesh::ManifestCoordinate; 3],
+}
+
+fn deserialize_bound<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<[geordi_mesh::ManifestCoordinate; 3], D::Error> {
+    let numbers = <[&serde_json::value::RawValue; 3]>::deserialize(deserializer)?;
+    let parse = |number: &serde_json::value::RawValue| {
+        geordi_mesh::ManifestCoordinate::from_decimal(number.get())
+            .ok_or_else(|| serde::de::Error::custom("expected a finite numeric mesh bound"))
+    };
+    Ok([parse(numbers[0])?, parse(numbers[1])?, parse(numbers[2])?])
 }
 
 #[derive(Debug, Deserialize)]
@@ -956,14 +969,14 @@ fn validate_bunny_mesh_matches_manifest(
             "Manifest vertex properties must match the parsed mesh",
         );
     }
-    if vector_bits(mesh.bounds.min) != vector_bits(manifest.bounds.min) {
+    if mesh.manifest_bounds.min != manifest.bounds.min {
         push_issue(
             &mut issues,
             "$.bounds.min",
             "Manifest minimum bounds must match the parsed mesh",
         );
     }
-    if vector_bits(mesh.bounds.max) != vector_bits(manifest.bounds.max) {
+    if mesh.manifest_bounds.max != manifest.bounds.max {
         push_issue(
             &mut issues,
             "$.bounds.max",
@@ -1039,7 +1052,10 @@ fn render_bunny_wireframe(
     let axis = normalize_vector3(fixture.playback.axis);
     let project = |vertex: usize| {
         project_mesh_position(
-            mesh.vertices[vertex].position,
+            // Rotation still operates in binary64 until #131.
+            mesh.vertices[vertex]
+                .position
+                .map(q32_boundary::fixed_to_f64),
             axis,
             angle_radians,
             projection,
@@ -1489,12 +1505,6 @@ fn validate_bounds(
     issues: &mut Vec<NativeBunnyManifestValidationIssue>,
 ) {
     for axis in 0..3 {
-        if !bounds.min[axis].is_finite() {
-            push_issue(issues, "$.bounds.min", "Minimum bounds must be finite");
-        }
-        if !bounds.max[axis].is_finite() {
-            push_issue(issues, "$.bounds.max", "Maximum bounds must be finite");
-        }
         if bounds.min[axis] > bounds.max[axis] {
             push_issue(
                 issues,
@@ -1724,6 +1734,48 @@ mod tests {
         validate_vertex_properties, write_bunny_summary,
     };
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn compares_authored_bounds_before_coordinate_quantization()
+    -> Result<(), Box<dyn std::error::Error>> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Case {
+            first_x: String,
+            other_x: String,
+            minimum_x: String,
+            maximum_x: String,
+            matches: bool,
+            #[serde(default)]
+            invalid_bounds: bool,
+        }
+        let dir = bunny_path().join("../bounds-comparison");
+        let manifest = std::fs::read_to_string(dir.join("triangle.mesh.json"))?;
+        let ply = std::fs::read_to_string(dir.join("triangle.ply"))?;
+        let cases: Vec<Case> =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("vectors.json"))?)?;
+        for case in cases {
+            let mesh = geordi_mesh::parse_ascii_ply_triangle_mesh(
+                &ply.replace("-0.0943643", &case.first_x)
+                    .replace("0.0609346", &case.other_x),
+            )?;
+            let text = manifest
+                .replace("-0.0943643", &case.minimum_x)
+                .replace("0.0609346", &case.maximum_x);
+            let declared = serde_json::from_str(&text)?;
+            assert_eq!(
+                super::validate_bunny_manifest(&declared).is_err(),
+                case.invalid_bounds
+            );
+            assert_eq!(
+                super::validate_bunny_mesh_matches_manifest(&declared, &mesh).is_ok(),
+                case.matches,
+                "{}",
+                case.minimum_x
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn loads_and_reports_the_static_bunny_frame() -> Result<(), NativeBunnyError> {
