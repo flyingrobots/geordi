@@ -59,6 +59,26 @@ function parseIr(result: CompileResult): GeordiIr {
 }
 
 describe('e2e: Terminal SDL fixture', () => {
+  it('warns on conflicting explicit geometry and preserves directive precedence', async () => {
+    const input = makeInput(`
+      type Layout @geordi_scene(v: "1", width: 200, height: 100) {
+        box: String @geordi_node(id: "panel", kind: Rect, x: 10, y: 20, width: 30, height: 40,
+          props: """{"x":99,"y":20,"width":88,"height":40}""")
+      }
+    `);
+    const result = await compile(input, DEPS);
+    expect(result.ok).toBe(true);
+    const warnings = result.diagnostics.filter(d => d.code === GeordiErrorCode.W_PROP_OVERRIDDEN);
+    expect(warnings.map(d => d.details)).toEqual([
+      { nodeId: 'panel', property: 'x' },
+      { nodeId: 'panel', property: 'width' },
+    ]);
+    expect(parseIr(result).nodes[0].props).toMatchObject({ x: 10, y: 20, width: 30, height: 40 });
+    const strict = await compile({ ...input, options: { target: 'geordi-ir', emit: { irJson: true }, ...input.options, failOnWarnings: true } }, DEPS);
+    expect(strict.ok).toBe(false);
+    expect(strict.diagnostics).toEqual(result.diagnostics);
+  });
+
   it('compiles without errors', async () => {
     const result = await compile(makeInput(TERMINAL_SDL), DEPS);
     expect(result.ok).toBe(true);

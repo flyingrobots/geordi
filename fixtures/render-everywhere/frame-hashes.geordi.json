@@ -1,0 +1,24 @@
+[
+  "geordi-frame-hash-manifest/1",
+  {
+    "id": "render-everywhere:hello-panel",
+    "profile": "geordi-raster-integer/1",
+    "width": 640,
+    "height": 360,
+    "hash": "sha256:3689ceb460730f9b42472602711c532a7761f8ec356824b18fe11831c5802ab7"
+  },
+  {
+    "id": "render-everywhere:strict-text:geordi",
+    "profile": "geordi-raster-integer/1",
+    "width": 192,
+    "height": 64,
+    "hash": "sha256:0ed33c135b38e148694cd04aad259fc1c2c2f09806dd8efcfd8e1657d522764e"
+  },
+  {
+    "id": "render-everywhere:strict-text:text-0123",
+    "profile": "geordi-raster-integer/1",
+    "width": 224,
+    "height": 64,
+    "hash": "sha256:09ebe8921ae045c81d28c7f7451c958c5a46c0c1cc7be463a26c281880c960ff"
+  }
+]

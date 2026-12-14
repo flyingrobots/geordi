@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canonicalJsonPort,
+  coreJsonPort,
   JsonNonFiniteNumberError,
   JsonParseError,
   parseJsonValue,
@@ -8,6 +10,14 @@ import {
 import type { JsonObject } from '../src/types';
 
 describe('canonical JSON port', () => {
+  it('preserves signed mesh bounds when requested through either exported port', () => {
+    for (const port of [canonicalJsonPort, coreJsonPort]) {
+      const source = '{"min":[-0,0,0]}';
+      expect(port.parse(source, { preserveNegativeZero: true })).toEqual({ min: [-0, 0, 0] });
+      expect(port.parse(source)).toEqual({ min: [0, 0, 0] });
+    }
+  });
+
   it('sorts object keys lexicographically', () => {
     const obj = { z: 1, a: 2, m: 3 };
     expect(stringifyCanonicalJson(obj)).toBe('{"a":2,"m":3,"z":1}');

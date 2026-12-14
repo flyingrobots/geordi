@@ -13,6 +13,26 @@ use crate::{
 };
 
 #[test]
+fn large_focus_list_preserves_duplicate_and_membership_diagnostics() -> TestResult {
+    let mut document = receipt(1, 1, &[EMPTY_CELL], &[]);
+    let ids: Vec<_> = (0..4096).map(|n| format!("node-{n}")).collect();
+    document["scene"]["nodeIds"] = json!(ids);
+    document["scene"]["cellNodeIds"] = json!(["node-0"]);
+    document["focus"]["focusableNodeIds"] = json!(ids.iter().rev().collect::<Vec<_>>());
+    document["focus"]["focusedNodeId"] = json!("node-0");
+    parse_value(&document)?;
+    let invalid = ErrorCode::InvalidPackedCells;
+    document["focus"]["focusableNodeIds"][1] = json!("undeclared");
+    document["focus"]["focusableNodeIds"][4095] = json!("node-4095");
+    assert_refused(&document, invalid, "$.focus.focusableNodeIds[4095]");
+    document["focus"]["focusableNodeIds"][4095] = json!("node-0");
+    assert_refused(&document, invalid, "$.focus.focusableNodeIds[1]");
+    document["scene"]["nodeIds"][4095] = json!("node-0");
+    assert_refused(&document, invalid, "$.scene.nodeIds[4095]");
+    Ok(())
+}
+
+#[test]
 fn pinned_glyph_pack_is_the_conformance_suite_pack_and_hashes_to_its_declared_atlas() -> TestResult
 {
     let bytes = read_repo(GLYPH_PACK_PATH)?;
