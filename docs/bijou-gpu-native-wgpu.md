@@ -13,7 +13,8 @@ This page describes what is on `main`. The crate is a bounded offscreen proof. I
 `packed-bijou-cells/1` file, validates it, prepares the `rgba32uint` cell record, and renders it
 with `wgpu` and the canonical `bijou-surface.wgsl` into an `rgba8uint` texture. It then reads the
 pixels back and writes an endpoint receipt. The design record is the normative source for the
-cell record, the pixel law and the receipt.
+cell record, the pixel law and the receipt. The [native window host](./bijou-gpu-native-window.md)
+presents that canonical texture on a display.
 
 > **Not claimed.** The crate opens no window and has no swapchain or display pass. It has no
 > `winit`, IME, clipboard or input handling, and no live Bijou host. Cells are produced on the

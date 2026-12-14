@@ -1,0 +1,11 @@
+{
+  "$schema": "../../schemas/geordi-contract-registry/change-record.schema.json",
+  "contract": "@flyingrobots/geordi-render-fixture/0",
+  "change": "breaking",
+  "summary": "Mesh asset manifest parsing requests signed-zero preservation from its JsonPort. The JsonPort parameter type used by the fixture parsers now accepts this option.",
+  "why": "Mesh bounds compare finite binary64 extrema including the sign of zero. Existing one-argument calls retain canonical behavior. The contract gate classifies the changed method signature as breaking.",
+  "references": [
+    "flyingrobots/geordi#72",
+    "flyingrobots/geordi#278"
+  ]
+}

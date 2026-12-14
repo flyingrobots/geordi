@@ -5,7 +5,8 @@ export interface CanonicalJsonOptions {
 }
 
 export interface JsonPort {
-  parse(source: string): JsonValue;
+  /** Preserve the sign of numeric zero for profiles that compare its representation. */
+  parse(source: string, options?: { readonly preserveNegativeZero?: boolean }): JsonValue;
   stringify(value: JsonValue, options?: CanonicalJsonOptions): string;
   normalize(value: JsonValue): JsonValue;
 }
@@ -35,7 +36,7 @@ export class GeordiJsonStringifyError extends Error {
 }
 
 export const canonicalJsonPort: JsonPort = {
-  parse(source: string): JsonValue {
+  parse(source, options): JsonValue {
     let parsed: JsonValue;
     try {
       parsed = JSON.parse(source) as JsonValue;
@@ -43,7 +44,7 @@ export const canonicalJsonPort: JsonPort = {
       throw new GeordiJsonParseError();
     }
 
-    return normalizeJsonValue(parsed);
+    return normalizeValue(parsed, '$', options?.preserveNegativeZero === true);
   },
 
   stringify(value: JsonValue, options: CanonicalJsonOptions = {}): string {
@@ -72,6 +73,10 @@ export function stringifyCanonicalJson(
 }
 
 export function normalizeJsonValue(value: JsonValue, path = '$'): JsonValue {
+  return normalizeValue(value, path, false);
+}
+
+function normalizeValue(value: JsonValue, path: string, preserveNegativeZero: boolean): JsonValue {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
     return value;
   }
@@ -81,11 +86,11 @@ export function normalizeJsonValue(value: JsonValue, path = '$'): JsonValue {
       throw new GeordiJsonNonFiniteNumberError(path);
     }
 
-    return Object.is(value, -0) ? 0 : value;
+    return !preserveNegativeZero && Object.is(value, -0) ? 0 : value;
   }
 
   if (isJsonArray(value)) {
-    return value.map((item, index) => normalizeJsonValue(item, `${path}[${index}]`));
+    return value.map((item, index) => normalizeValue(item, `${path}[${index}]`, preserveNegativeZero));
   }
 
   const object = value;
@@ -95,7 +100,7 @@ export function normalizeJsonValue(value: JsonValue, path = '$'): JsonValue {
   for (const key of keys) {
     const item = property(object, key);
     if (item !== undefined) {
-      normalized[key] = normalizeJsonValue(item, `${path}.${key}`);
+      normalized[key] = normalizeValue(item, `${path}.${key}`, preserveNegativeZero);
     }
   }
 

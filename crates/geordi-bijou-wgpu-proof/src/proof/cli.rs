@@ -473,17 +473,28 @@ fn obstruction(outcome: &RenderOutcome) -> Option<ProofError> {
     }
 }
 
+/// Loads and validates the bounded packed input and the pinned glyph pack, before GPU access.
+/// The digest covers the original pack file bytes.
+///
+/// # Errors
+///
+/// Returns the proof's original input, glyph-pack or I/O refusal.
+pub fn load_packed_scene(
+    root: &Path,
+    input: &Path,
+) -> Result<(PackedCells, GlyphPack, String), ProofError> {
+    let pack_bytes = read_file(&root.join(GLYPH_PACK_PATH), GLYPH_PACK_PATH)?;
+    let pack = GlyphPack::parse(&pack_bytes)?;
+    let cells = parse_packed_cells(&read_file(input, &input.display().to_string())?, &pack)?;
+    Ok((cells, pack, sha256_hex(&pack_bytes)))
+}
+
 fn render(
     request: &RenderRequest,
     repo_root: &Path,
     output: &mut Output<'_>,
 ) -> Result<(), ProofError> {
-    let pack_bytes = read_file(&repo_root.join(GLYPH_PACK_PATH), GLYPH_PACK_PATH)?;
-    let pack = GlyphPack::parse(&pack_bytes)?;
-    let cells = parse_packed_cells(
-        &read_file(Path::new(&request.input), &request.input)?,
-        &pack,
-    )?;
+    let (cells, pack, pack_hash) = load_packed_scene(repo_root, Path::new(&request.input))?;
     emit_intake(request, &cells, output);
 
     let prepared = prepare_cells(&cells, &pack)?;
@@ -495,14 +506,7 @@ fn render(
         request.default_bg,
     )?;
     let shader = ShaderBundle::load(repo_root)?;
-    emit_prepared(
-        &prepared,
-        &pack,
-        &sha256_hex(&pack_bytes),
-        &frame,
-        &shader,
-        output,
-    );
+    emit_prepared(&prepared, &pack, &pack_hash, &frame, &shader, output);
 
     let outcome = render_offscreen(&shader, &prepared, &pack, &frame, request.policy)?;
     let (adapter_body, adapter_prose) = adapter_message(request, &outcome);

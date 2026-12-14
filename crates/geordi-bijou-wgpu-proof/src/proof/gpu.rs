@@ -186,7 +186,7 @@ pub fn render_offscreen(
         };
         match pollster::block_on(adapter.request_device(&descriptor)) {
             Ok((device, queue)) => {
-                let rgba = draw_and_read_back(&device, &queue, shader, prepared, pack, frame)?;
+                let (_, rgba) = render_on_device(&device, &queue, shader, prepared, pack, frame)?;
                 return Ok(RenderOutcome::Rendered {
                     rgba,
                     adapter: identity(&info),
@@ -284,20 +284,26 @@ fn upload(
     );
 }
 
-fn draw_and_read_back(
+/// Draws the canonical integer frame on an existing device and returns its GPU texture and
+/// tight top-left RGBA bytes. Presentation can sample the very texture used for the evidence.
+///
+/// # Errors
+///
+/// Returns a renderer fault for GPU validation, execution, mapping or coverage failures.
+pub fn render_on_device(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     shader: &ShaderBundle,
     prepared: &PreparedCells,
     pack: &GlyphPack,
     frame: &FrameSpec,
-) -> Result<Vec<u8>, ProofError> {
+) -> Result<(wgpu::Texture, Vec<u8>), ProofError> {
     // Scopes turn wgpu validation, out-of-memory and internal errors into typed faults instead
     // of the default uncaptured-error panic.
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let out_of_memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let readback = submit_frame(device, queue, shader, prepared, pack, frame);
+    let (target, readback) = submit_frame(device, queue, shader, prepared, pack, frame);
     for scope in [validation, out_of_memory, internal] {
         if let Some(error) = pollster::block_on(scope.pop()) {
             return Err(fault(format!("wgpu reported an error: {error}")));
@@ -342,7 +348,7 @@ fn draw_and_read_back(
             format!("pixel {index} was read back with alpha other than 255"),
         );
     }
-    Ok(rgba)
+    Ok((target, rgba))
 }
 
 /// Creates every resource, draws the fullscreen triangle and schedules the copy to a buffer.
@@ -353,7 +359,7 @@ fn submit_frame(
     prepared: &PreparedCells,
     pack: &GlyphPack,
     frame: &FrameSpec,
-) -> wgpu::Buffer {
+) -> (wgpu::Texture, wgpu::Buffer) {
     let binding = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
     let grid = (frame.width_cells, frame.height_cells);
     let cells = texture(
@@ -384,7 +390,9 @@ fn submit_frame(
         "canvas",
         canvas,
         wgpu::TextureFormat::Rgba8Uint,
-        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::TEXTURE_BINDING,
     );
 
     let uniform_bytes = frame.uniform_bytes();
@@ -438,7 +446,7 @@ fn submit_frame(
         &readback,
         frame,
     );
-    readback
+    (target, readback)
 }
 
 /// Compiles the exact assembled module: no preprocessing, no override, top-left fragment origin.
