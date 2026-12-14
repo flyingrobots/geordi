@@ -2,10 +2,12 @@
 members = [
   "crates/geordi-bijou-shadergen",
   "crates/geordi-bijou-wgpu-proof",
+  "crates/geordi-bijou-window",
   "crates/geordi-contract-api",
   "crates/geordi-ir",
   "crates/geordi-mesh",
   "crates/geordi-raster",
+  "crates/geordi-raster-wasm",
   "crates/geordi-renderer",
   "examples/native-render-everywhere",
   "scripts/raster-token-check",

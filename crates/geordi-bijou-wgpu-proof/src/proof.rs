@@ -16,7 +16,7 @@ mod profile;
 mod receipt;
 mod shader;
 
-pub use cli::run;
+pub use cli::{load_packed_scene, run};
 pub use error::{ErrorCode, ProofError};
 pub use frame::{
     COPY_ROW_ALIGNMENT, DEFAULT_BG, DEFAULT_FG, FrameSpec, MAX_CELL_PROBES, format_hex_color,
@@ -27,6 +27,7 @@ pub use glyph_pack::{
 };
 pub use gpu::{
     AdapterIdentity, AdapterPolicy, DeviceClass, EvidenceLevel, RenderOutcome, render_offscreen,
+    render_on_device,
 };
 pub use intake::{
     CELL_STRIDE, MAX_CELLS, MAX_DIMENSION, MAX_INPUT_BYTES, PackedCells, parse_packed_cells,
