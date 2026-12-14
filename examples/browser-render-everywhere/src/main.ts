@@ -1,4 +1,5 @@
 import './style.css';
+import { BrowserRectangleRasterError } from './rectangleWasm.js';
 import {
   mountBunnyCanvas,
   mountBrowserHarnessFailure,
@@ -7,6 +8,8 @@ import {
   mountStrictTextCanvas,
 } from './domShell.js';
 import {
+  BrowserHarnessStrictTextOutlineEvidenceRejectedError,
+  BrowserHarnessStrictTextFixtureRejectedError,
   createBrowserFetchText,
   rejectBrowserStrictTextFixture,
   renderBrowserFixture,
@@ -25,6 +28,7 @@ import { HELLO_PANEL_FIXTURE_ASSETS } from './fixtureAssets.js';
 import { createBrowserHarnessStatus } from './harnessModel.js';
 import {
   GEORDI_STRICT_TEXT_RENDER_ASSETS,
+  DIGITS_STRICT_TEXT_RENDER_ASSETS,
   UNSUPPORTED_RUNTIME_SHAPING_STRICT_TEXT_ASSETS,
 } from './strictTextAssets.js';
 
@@ -34,13 +38,19 @@ async function startBrowserHarness(): Promise<void> {
   const result = await renderBrowserFixture({
     assets: HELLO_PANEL_FIXTURE_ASSETS,
     fetchText,
+    fetchScene: async (url) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new BrowserRectangleRasterError('Could not load the rectangle IR fixture.');
+      return response.arrayBuffer();
+    },
   });
   await rejectBrowserStrictTextFixture({
     assets: UNSUPPORTED_RUNTIME_SHAPING_STRICT_TEXT_ASSETS,
     fetchText,
   });
   const text = await renderBrowserStrictTextFixture({
-    assets: GEORDI_STRICT_TEXT_RENDER_ASSETS,
+    assets: new URLSearchParams(location.search).get('textFixture') === 'text-0123'
+      ? DIGITS_STRICT_TEXT_RENDER_ASSETS : GEORDI_STRICT_TEXT_RENDER_ASSETS,
     fetchText,
   });
   const bunny = await renderBunnyFixtureFrame(STANFORD_BUNNY_ASSETS, 0, fetchText);
@@ -54,7 +64,7 @@ async function startBrowserHarness(): Promise<void> {
     shell.textCanvasSlot,
     text.canvas,
     shell.textReport,
-    strictTextReportText(text.metadata),
+    strictTextReportText(text.metadata) + ` frameHash=${text.canvas.getAttribute('data-frame-hash') ?? ''}`,
   );
   const bunnyReport = mountBunnyCanvas(
     shell.bunnyCanvasSlot,
@@ -130,6 +140,16 @@ function startBunnyLiveRotation(
   void globalThis.requestAnimationFrame(tick);
 }
 
-void startBrowserHarness().catch(() => {
-  mountBrowserHarnessFailure(document.querySelector<HTMLElement>('#app'));
-});
+async function mountHarness(): Promise<void> {
+  try {
+    await startBrowserHarness();
+  } catch (error) {
+    mountBrowserHarnessFailure(document.querySelector<HTMLElement>('#app'),
+      error instanceof Error ? error.message : 'Render failed',
+      error instanceof BrowserHarnessStrictTextOutlineEvidenceRejectedError
+        ? error.issues[0]?.code
+        : error instanceof BrowserHarnessStrictTextFixtureRejectedError ? error.source.name : undefined);
+  }
+}
+
+void mountHarness();

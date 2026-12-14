@@ -24,6 +24,14 @@ The harness deserializes JSON at the Rust boundary, validates the artifact hash 
 the loaded scene bytes, validates the supported rectangle-only IR profile, renders to a native image
 buffer, and can either open a window or run offscreen pixel probes.
 
+For the rectangle fixture, `--frame-hash` validates the scene and receipt, renders the image,
+and writes one manifest observation to stdout. The canonical digest includes the dimensions,
+format, and straight RGBA8 pixels. Use `--smoke` to check the six named pixel probes.
+
+```sh
+cargo run --quiet --locked -p native-render-everywhere -- --frame-hash fixtures/render-everywhere/hello-panel
+```
+
 The native harness also has a unified demo window that can switch between the rectangle, bunny,
 and strict-text scenes. Use `--demo` to open it and `1` / `2` / `3` or the left/right arrows to
 switch scenes.
@@ -291,8 +299,8 @@ probePolicyHash=sha256:af60398eef0c062a86b9ca0bffe32b782a629254177bfc2cebe3f97a2
 boundsSource=fixture-glyph-origins-plus-outline-evidence-bounds-floor-ceil-inclusive/1
 allowedNonblankBounds=2,13..176,48
 canvas=192x64
-nonblankPixels=2092
-nonblankBounds=2,13..175,47
+nonblankPixels=2698
+nonblankBounds=2,13..176,48
 bounds=passed
 probe=text-background-top expected=transparent tolerance=alpha-zero x=100 y=5 rgba=0,0,0,0
 probe=text-g-fill-top expected=fill tolerance=exact-fill-rgba x=12 y=15 rgba=17,24,39,255
@@ -338,3 +346,9 @@ text APIs, and does not claim full browser/native antialiasing parity.
 The bunny mesh path is a demo harness path, not a general mesh node inside core Geordi IR. It proves
 shared asset identity, parsed mesh metadata, deterministic sampled-frame metadata, and coarse
 nonblank drawing in the native renderer.
+
+### Frame mismatch evidence
+
+With `--frame-hash --dump-unless EXPECTED OUTPUT.rgba FIXTURE`, the native harness compares the canonical frame digest and writes the actual straight RGBA8 bytes only when the digest differs. The adjacent `OUTPUT.rgba.json` records the fixture ID, dimensions and digest. Supply `-` as the expected digest to capture the native counterpart of a browser failure.
+
+The CI browser parity gate retains `native.rgba`, `browser.rgba`, and both metadata files in the failing engine’s artifact. Run `node scripts/diff-frames.mjs native.rgba browser.rgba output-directory` to reconstruct `diff.json` and `diff.svg`. The JSON locates the first changed pixel in row-major order, reports both samples, and counts all differing pixels. A missing sample has the value `null`. In the SVG image, red marks a difference in any RGBA channel or in frame extent.

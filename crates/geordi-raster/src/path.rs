@@ -1,6 +1,10 @@
 //! Line paths and their winding rules.
 use crate::RasterCoord;
 use alloc::{vec, vec::Vec};
+use core::num::NonZeroU32;
+
+#[path = "curves.rs"]
+mod curves;
 
 type Point = (RasterCoord, RasterCoord);
 
@@ -23,10 +27,17 @@ impl FillRule {
 }
 
 /// A sequence of device-space line contours. Filling implicitly closes open contours.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Path {
     contours: Vec<Vec<Point>>,
     closed: bool,
+    curve_tolerance: u32,
+}
+
+impl Default for Path {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Path {
@@ -36,7 +47,16 @@ impl Path {
         Self {
             contours: Vec::new(),
             closed: false,
+            curve_tolerance: 64,
         }
+    }
+
+    /// Creates an empty path with a curve tolerance in 1/256-pixel units.
+    #[must_use]
+    pub const fn with_curve_tolerance(tolerance: NonZeroU32) -> Self {
+        let mut path = Self::new();
+        path.curve_tolerance = tolerance.get();
+        path
     }
 
     /// Starts a new contour at the given point.

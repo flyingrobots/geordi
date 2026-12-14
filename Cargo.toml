@@ -7,6 +7,7 @@ members = [
   "crates/geordi-ir",
   "crates/geordi-mesh",
   "crates/geordi-raster",
+  "crates/geordi-raster-wasm",
   "crates/geordi-renderer",
   "examples/native-render-everywhere",
   "scripts/raster-token-check",
@@ -66,3 +67,11 @@ suspicious = { level = "deny", priority = -1 }
 todo = "deny"
 unimplemented = "deny"
 unwrap_used = "deny"
+
+# Browser delivery must stay within the pinned raster module's byte budget.
+[profile.browser-wasm]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

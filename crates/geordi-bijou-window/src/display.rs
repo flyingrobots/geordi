@@ -11,6 +11,7 @@ use wgpu::{Device, Queue, Texture, TextureFormat};
 pub(super) struct Transfer {
     pipeline: wgpu::RenderPipeline,
     binding: wgpu::BindGroup,
+    visible: wgpu::Buffer,
 }
 
 impl Transfer {
@@ -44,20 +45,46 @@ impl Transfer {
             multiview_mask: None,
             cache: None,
         });
+        let visible = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("visible grid in physical pixels"),
+            size: 8,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("canonical canvas"),
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(
-                    &source.create_view(&wgpu::TextureViewDescriptor::default()),
-                ),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &source.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: visible.as_entire_binding(),
+                },
+            ],
         });
-        Self { pipeline, binding }
+        Self {
+            pipeline,
+            binding,
+            visible,
+        }
     }
 
-    pub(super) fn draw(&self, device: &Device, queue: &Queue, view: &wgpu::TextureView) {
+    pub(super) fn draw(
+        &self,
+        device: &Device,
+        queue: &Queue,
+        view: &wgpu::TextureView,
+        visible: (u32, u32),
+    ) {
+        let mut extent = [0; 8];
+        extent[..4].copy_from_slice(&visible.0.to_le_bytes());
+        extent[4..].copy_from_slice(&visible.1.to_le_bytes());
+        queue.write_buffer(&self.visible, 0, &extent);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
