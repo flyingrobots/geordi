@@ -23,8 +23,8 @@ export {
 };
 
 export const canonicalJsonPort = {
-  parse(source: string): JsonValue {
-    return parseJsonValue(source);
+  parse(source: string, options?: { readonly preserveNegativeZero?: boolean }): JsonValue {
+    return coreCanonicalJsonPort.parse(source, options) as JsonValue;
   },
 
   stringify(value: JsonValue, options?: CanonicalJsonOptions): string {

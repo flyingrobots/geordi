@@ -156,25 +156,43 @@ export const TYPESCRIPT_NOT_COVERED = [
  */
 function typescriptPackageContracts(tree, group, side) {
   const entries = [];
+  const overrides = new Map();
+  for (const decision of group.overrides ?? []) {
+    if (overrides.has(decision.package)) {
+      throw new ContractGateError('GEORDI_E_CONTRACT_GATE_REGISTRY', `${side} registry overrides ${decision.package} twice`, [REGISTRY_PATH]);
+    }
+    overrides.set(decision.package, decision);
+  }
+  const names = new Set();
   for (const pkg of publishedPackages(tree, group.directory)) {
-    const major = /^(0|[1-9][0-9]*)\.[0-9]+\.[0-9]+(?:[-+].*)?$/u.exec(pkg.version ?? '');
-    if (major === null) {
+    const version = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u.exec(pkg.version ?? '');
+    if (version === null || version[0] !== pkg.version || version[4]?.split('.').some((id) => /^0[0-9]+$/u.test(id))) {
       throw new ContractGateError(
         'GEORDI_E_CONTRACT_GATE_REGISTRY',
         `${side} ${pkg.dir}/package.json is a published package with no semantic version, so its TypeScript API contract has no name/N key`,
         [`${pkg.dir}/package.json`],
       );
     }
+    if (names.has(pkg.name)) {
+      throw new ContractGateError('GEORDI_E_CONTRACT_GATE_REGISTRY', `${side} has two published packages named ${pkg.name}`, [`${pkg.dir}/package.json`]);
+    }
+    names.add(pkg.name);
+    const decision = overrides.get(pkg.name) ?? group;
+    overrides.delete(pkg.name);
     entries.push({
-      contract: `${pkg.name}/${major[1]}`,
-      status: group.status,
-      statusEvidence: group.statusEvidence,
+      contract: `${pkg.name}/${version[1]}`,
+      packageRelease: { name: pkg.name, major: version[1], minor: version[2] },
+      status: decision.status,
+      statusEvidence: decision.statusEvidence,
       schema: null,
       examples: [],
       typescriptApi: { package: pkg.dir },
       notCovered: [...(group.notCovered ?? []), ...TYPESCRIPT_NOT_COVERED],
       family: null,
     });
+  }
+  if (overrides.size > 0) {
+    throw new ContractGateError('GEORDI_E_CONTRACT_GATE_REGISTRY', `${side} registry overrides unpublished package(s): ${[...overrides.keys()].join(', ')}`, [REGISTRY_PATH]);
   }
   return entries;
 }

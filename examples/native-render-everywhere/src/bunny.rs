@@ -473,8 +473,21 @@ struct BunnyMeshAssetManifest {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct BunnyMeshAssetBounds {
-    max: [f64; 3],
-    min: [f64; 3],
+    #[serde(deserialize_with = "deserialize_bound")]
+    max: [geordi_mesh::ManifestCoordinate; 3],
+    #[serde(deserialize_with = "deserialize_bound")]
+    min: [geordi_mesh::ManifestCoordinate; 3],
+}
+
+fn deserialize_bound<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<[geordi_mesh::ManifestCoordinate; 3], D::Error> {
+    let numbers = <[&serde_json::value::RawValue; 3]>::deserialize(deserializer)?;
+    let parse = |number: &serde_json::value::RawValue| {
+        geordi_mesh::ManifestCoordinate::from_decimal(number.get())
+            .ok_or_else(|| serde::de::Error::custom("expected a finite numeric mesh bound"))
+    };
+    Ok([parse(numbers[0])?, parse(numbers[1])?, parse(numbers[2])?])
 }
 
 #[derive(Debug, Deserialize)]
@@ -956,14 +969,14 @@ fn validate_bunny_mesh_matches_manifest(
             "Manifest vertex properties must match the parsed mesh",
         );
     }
-    if vector_bits(mesh.bounds.min) != vector_bits(manifest.bounds.min) {
+    if mesh.manifest_bounds.min != manifest.bounds.min {
         push_issue(
             &mut issues,
             "$.bounds.min",
             "Manifest minimum bounds must match the parsed mesh",
         );
     }
-    if vector_bits(mesh.bounds.max) != vector_bits(manifest.bounds.max) {
+    if mesh.manifest_bounds.max != manifest.bounds.max {
         push_issue(
             &mut issues,
             "$.bounds.max",
@@ -1039,7 +1052,10 @@ fn render_bunny_wireframe(
     let axis = normalize_vector3(fixture.playback.axis);
     let project = |vertex: usize| {
         project_mesh_position(
-            mesh.vertices[vertex].position,
+            // Rotation still operates in binary64 until #131.
+            mesh.vertices[vertex]
+                .position
+                .map(q32_boundary::fixed_to_f64),
             axis,
             angle_radians,
             projection,
@@ -1063,22 +1079,20 @@ fn minifb_buffer_from_rgba(
     width: usize,
     height: usize,
 ) -> Result<Vec<u32>, NativeBunnyWindowError> {
-    let mut buffer = Vec::with_capacity(
-        width
-            .checked_mul(height)
-            .ok_or_else(NativeBunnyWindowError::buffer_size)?,
-    );
-
-    for rgba in rgba.as_chunks::<4>().0 {
-        let red = u32::from(rgba[0]);
-        let green = u32::from(rgba[1]);
-        let blue = u32::from(rgba[2]);
-        buffer.push((red << 16) | (green << 8) | blue);
-    }
-
-    if buffer.is_empty() {
+    let byte_count = width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(NativeBunnyWindowError::buffer_size)?;
+    if byte_count == 0 || byte_count != rgba.len() {
         return Err(NativeBunnyWindowError::buffer_size());
     }
+
+    let buffer = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&[red, green, blue, _]| u32::from_be_bytes([0, red, green, blue]))
+        .collect();
 
     Ok(buffer)
 }
@@ -1489,12 +1503,6 @@ fn validate_bounds(
     issues: &mut Vec<NativeBunnyManifestValidationIssue>,
 ) {
     for axis in 0..3 {
-        if !bounds.min[axis].is_finite() {
-            push_issue(issues, "$.bounds.min", "Minimum bounds must be finite");
-        }
-        if !bounds.max[axis].is_finite() {
-            push_issue(issues, "$.bounds.max", "Maximum bounds must be finite");
-        }
         if bounds.min[axis] > bounds.max[axis] {
             push_issue(
                 issues,
@@ -1724,6 +1732,81 @@ mod tests {
         validate_vertex_properties, write_bunny_summary,
     };
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn window_buffer_requires_exact_nonzero_rgba_dimensions()
+    -> Result<(), super::NativeBunnyWindowError> {
+        let rgba = [1, 2, 3, 0, 4, 5, 6, 255];
+        assert_eq!(
+            super::minifb_buffer_from_rgba(&rgba, 2, 1)?,
+            [0x0001_0203, 0x0004_0506]
+        );
+        for (bytes, width, height) in [
+            (&rgba[..7], 2, 1),
+            (&rgba[..4], 2, 1),
+            (&rgba[..5], 1, 1),
+            (&rgba[..], 1, 1),
+            (&rgba[..0], 0, 2),
+            (&rgba[..], 0, 2),
+            (&rgba[..], 2, 0),
+            (&rgba[..], usize::MAX, 2),
+            (&rgba[..], usize::MAX / 4 + 1, 1),
+        ] {
+            assert!(
+                matches!(
+                    super::minifb_buffer_from_rgba(bytes, width, height),
+                    Err(super::NativeBunnyWindowError {
+                        source: super::NativeBunnyWindowErrorSource::BufferSize
+                    })
+                ),
+                "accepted {} bytes for {width} × {height}",
+                bytes.len()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn compares_authored_bounds_before_coordinate_quantization()
+    -> Result<(), Box<dyn std::error::Error>> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Case {
+            first_x: String,
+            other_x: String,
+            minimum_x: String,
+            maximum_x: String,
+            matches: bool,
+            #[serde(default)]
+            invalid_bounds: bool,
+        }
+        let dir = bunny_path().join("../bounds-comparison");
+        let manifest = std::fs::read_to_string(dir.join("triangle.mesh.json"))?;
+        let ply = std::fs::read_to_string(dir.join("triangle.ply"))?;
+        let cases: Vec<Case> =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("vectors.json"))?)?;
+        for case in cases {
+            let mesh = geordi_mesh::parse_ascii_ply_triangle_mesh(
+                &ply.replace("-0.0943643", &case.first_x)
+                    .replace("0.0609346", &case.other_x),
+            )?;
+            let text = manifest
+                .replace("-0.0943643", &case.minimum_x)
+                .replace("0.0609346", &case.maximum_x);
+            let declared = serde_json::from_str(&text)?;
+            assert_eq!(
+                super::validate_bunny_manifest(&declared).is_err(),
+                case.invalid_bounds
+            );
+            assert_eq!(
+                super::validate_bunny_mesh_matches_manifest(&declared, &mesh).is_ok(),
+                case.matches,
+                "{}",
+                case.minimum_x
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn loads_and_reports_the_static_bunny_frame() -> Result<(), NativeBunnyError> {
