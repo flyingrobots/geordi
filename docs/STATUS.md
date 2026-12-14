@@ -27,6 +27,25 @@ structural target evidence and explicit residuals; it does not claim public
 prose rendering, accessibility behavior, native links, semantic HTML, or
 general text.
 
+## Strict text milestone decision
+
+The completed strict-text profile renders positioned glyph runs. In
+[#70](https://github.com/flyingrobots/geordi/issues/70), James Ross ratified
+**Option C (Deterministic runtime text)** as the next strict text milestone.
+
+| Option | What the milestone delivers | Disposition |
+| --- | --- | --- |
+| A. Precomputed glyph runs in the IR | Add strict text nodes to `geordi-ir/1` and specify their numeric representation. | Deferred as a future IR capability; existing glyph-run fixtures remain independently verifiable inputs and conformance fixtures. |
+| B. Production text preparation | Produce runs ahead of time with pinned font and shaping provenance under `geordi-text-prep-shaping-fingerprint/1`. | Deferred as a future optimization and preparation pipeline. |
+| C. Deterministic runtime text | Specify single-line layout from pinned font bytes, integer advances, and a versioned layout profile (`geordi-text-advance/1`). | **Ratified** for the next milestone. Complex shaping, kerning, bidirectional text, and richer layout follow in later versioned profiles. |
+
+Under Option C, the [render law](design/2026-11-render-law.md) requires an
+implementation-independent specification that owns the semantics. Rust serves as
+the reference implementation and establishes conformance vectors for the profile.
+`geordi-text-advance/1` covers single-line integer-advance layout without runtime
+shaping; the active shaping and text-prep boundaries below remain in force for
+`geordi-strict-positioned-glyph-run/1` and any future shaping profiles.
+
 ## Completed Capabilities
 
 | Area | Current state |
