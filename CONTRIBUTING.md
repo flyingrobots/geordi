@@ -20,6 +20,7 @@ contract replay can read its two historical commits:
 ```sh
 scripts/dev --history origin/main..HEAD --network -- sh -ec '
   export CARGO_HOME=/scratch/cargo-home
+  export PATH="/usr/local/rustup/toolchains/1.96.0-aarch64-unknown-linux-gnu/bin:$PATH"
   pnpm install --store-dir /scratch/pnpm-store --frozen-lockfile
   pnpm build && pnpm test && pnpm lint && pnpm typecheck && pnpm test:docs
 '
