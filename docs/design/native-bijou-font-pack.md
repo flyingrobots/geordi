@@ -1,8 +1,8 @@
 # Font pack for the native Bijou window
 
-Proposed for James Ross's decision in [Geordi #231](https://github.com/flyingrobots/geordi/issues/231).
+Ratified **Option A** in [Geordi #231](https://github.com/flyingrobots/geordi/issues/231).
 
-## Recommended choice
+## Ratified choice
 
 Choose **A**, a checked-in atlas generated offline from JetBrains Mono. Start
 with one physical cell size, **8 × 16 pixels**, and two static faces,
@@ -35,11 +35,11 @@ contains only a regular face selected for body text.
 
 ## Alternatives and compatibility
 
-| Option | Consequence |
+| Option | Disposition and consequence |
 | --- | --- |
-| A. Generate offline | Every host consumes the same decoded texels. Pin the generator, inputs, size, baseline, hinting and rasterization settings so a fresh generation reproduces the recorded pack digest. |
-| B. Rasterize the bundled font at startup | Supports arbitrary sizes from two face files. Reproducibility also depends on the runtime rasterizer version and settings. The host must identify and verify the resulting atlas. |
-| C. Keep the proof pack | Its eight slots preserve the current conformance witness but omit most application text. Keep the existing fixture and its digest for its tests. |
+| A. Generate offline (**Ratified**) | Every host consumes the same decoded texels. Pin the generator, inputs, size, baseline, hinting and rasterization settings so a fresh generation reproduces the recorded pack digest. |
+| B. Rasterize the bundled font at startup (**Deferred**) | Deferred until a demonstrated requirement for arbitrary cell sizes justifies runtime rasterization. Reproducibility also depends on the runtime rasterizer version and settings. |
+| C. Keep the proof pack (**Retained permanently**) | Retained permanently as a conformance fixture. Its eight slots preserve the current conformance witness but omit most application text. |
 
 The [native decoder](../../crates/geordi-bijou-wgpu-proof/src/proof/glyph_pack.rs)
 already checks the file digest and uses a grapheme and bold flag to look up a
