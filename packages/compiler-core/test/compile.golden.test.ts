@@ -16,6 +16,24 @@ function sha256(s: string): string {
 }
 
 describe('compile() golden path', () => {
+  it('refuses a parent cycle and reports only its members', async () => {
+    const result = await compile({
+      format: 'canonical-ast-json',
+      source: stringifyCanonicalJson({
+        kind: 'Scene', astVersion: '1', scene: { id: 's', width: 1, height: 1 },
+        nodes: [
+          { id: 'a', parentId: 'b', kind: 'Group', props: {} },
+          { id: 'downstream', parentId: 'a', kind: 'Group', props: {} },
+          { id: 'b', parentId: 'a', kind: 'Group', props: {} },
+        ],
+      }),
+    });
+    expect(result.ok).toBe(false);
+    expect(Object.keys(result.artifacts)).toEqual([]);
+    expect(result.diagnostics.filter(d => d.code === GeordiErrorCode.E_CYCLE_DETECTED)
+      .map(d => d.details)).toEqual([{ nodeId: 'a' }, { nodeId: 'b' }]);
+  });
+
   it('valid canonical AST JSON fixture compiles and emits core artifacts', async () => {
     const validCanonicalAst = {
       kind: 'Scene',

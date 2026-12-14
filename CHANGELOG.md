@@ -87,6 +87,10 @@
 
 ### Bug Fixes
 
+- Compiler-core uses `Anonymous` when `toTypeIdentifier` needs a fallback and the configured
+  value is empty, contains invalid identifier characters, or is reserved. Valid configured names
+  retain their original spelling. (flyingrobots/geordi#244)
+
 - Contract gate: a base tree read from git kept none of its encoder crate, so the gate failed
   with `GEORDI_E_CONTRACT_GATE_INTERNAL` whenever the base's crate differed from the head's
   (any pull request changing `crates/geordi-ir`), and in any fresh checkout run with

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateCanonicalAst } from '../src/compile/validateAst';
 import { GeordiErrorCode } from '../src/errors';
+import { NODE_KINDS } from '../src/types/nodeKinds';
 import type { CanonicalSceneAst } from '../src/types/ast';
 
 function makeScene(overrides: Partial<CanonicalSceneAst['scene']> = {}): CanonicalSceneAst['scene'] {
@@ -33,6 +34,11 @@ describe('validateCanonicalAst', () => {
     const ast = makeAst({ scene: makeScene({ height: -1 }) });
     const diags = validateCanonicalAst(ast);
     expect(diags.some((d) => d.code === GeordiErrorCode.E_SCENE_DIMENSIONS_INVALID)).toBe(true);
+  });
+
+  it.each(NODE_KINDS)('accepts %s at the node-kind membership check', (kind) => {
+    const ast = makeAst({ nodes: [{ id: 'n1', kind, props: {} }] });
+    expect(validateCanonicalAst(ast).map((d) => d.code)).not.toContain(GeordiErrorCode.E_NODE_KIND_INVALID);
   });
 
   it('unknown node kind → E_NODE_KIND_INVALID', () => {
