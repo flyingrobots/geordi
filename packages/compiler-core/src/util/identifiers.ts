@@ -1,9 +1,11 @@
+import { isIdentifierPart, isIdentifierStart, ScriptTarget } from 'typescript';
+
 export interface IdentifierOptions {
   /** Prefix to prepend when the generated identifier starts with a digit or other invalid TS start char */
   invalidStartPrefix: string;
   /** Prefix to prepend when the generated identifier collides with a reserved keyword */
   reservedPrefix: string;
-  /** Fallback identifier used when the source normalizes to an empty string */
+  /** Used verbatim for an empty normalized source when it is an identifier outside RESERVED; otherwise Anonymous. */
   emptyFallback: string;
 }
 
@@ -14,10 +16,12 @@ export class IdentifierMapDuplicateSourceError extends Error {
   }
 }
 
+const DEFAULT_EMPTY_FALLBACK = 'Anonymous';
+
 export const DEFAULT_OPTS: IdentifierOptions = {
   invalidStartPrefix: 'N',
   reservedPrefix: 'Kw',
-  emptyFallback: 'Anonymous',
+  emptyFallback: DEFAULT_EMPTY_FALLBACK,
 };
 
 /**
@@ -32,8 +36,8 @@ export const RESERVED = new Set<string>([
   'var', 'void', 'while', 'with', 'yield', 'async', 'await', 'of',
   // TypeScript-specific
   'abstract', 'as', 'asserts', 'any', 'boolean', 'constructor', 'declare', 'get',
-  'infer', 'interface', 'is', 'keyof', 'module', 'namespace', 'never', 'number',
-  'object', 'override', 'private', 'protected', 'public', 'readonly', 'require',
+  'implements', 'infer', 'interface', 'is', 'keyof', 'module', 'namespace', 'never', 'number',
+  'object', 'override', 'package', 'private', 'protected', 'public', 'readonly', 'require',
   'set', 'string', 'symbol', 'undefined', 'unique', 'unknown', 'from', 'global',
   'bigint', 'intrinsic',
   // Contextual keywords added in newer TypeScript / ECMAScript editions
@@ -59,7 +63,7 @@ const NON_IDENT_RE = /[^A-Za-z0-9_$]+/g;
  * 3. PascalCase each segment and join
  * 4. If result starts with digit/invalid, prepend `opts.invalidStartPrefix`
  * 5. If result is a reserved keyword, prepend `opts.reservedPrefix`
- * 6. If result is empty, use `opts.emptyFallback`
+ * 6. If result is empty, use a valid configured fallback or Anonymous.
  */
 export function toTypeIdentifier(source: string, opts: IdentifierOptions = DEFAULT_OPTS): string {
   // Step 1: NFKC normalize
@@ -75,7 +79,18 @@ export function toTypeIdentifier(source: string, opts: IdentifierOptions = DEFAU
 
   // Step 6: empty fallback
   if (result.length === 0) {
-    return opts.emptyFallback;
+    const fallback = opts.emptyFallback;
+    if (typeof fallback !== 'string' || fallback.length === 0 || RESERVED.has(fallback)) {
+      return DEFAULT_EMPTY_FALLBACK;
+    }
+    // Use the emitter's TypeScript version, independent of the host's Unicode tables.
+    const valid = Array.from(fallback).every((character, index) => {
+      const code = character.codePointAt(0) ?? -1;
+      return index === 0
+        ? isIdentifierStart(code, ScriptTarget.ESNext)
+        : isIdentifierPart(code, ScriptTarget.ESNext);
+    });
+    return valid ? fallback : DEFAULT_EMPTY_FALLBACK;
   }
 
   // Step 4: invalid start char
@@ -97,7 +112,8 @@ export function toTypeIdentifier(source: string, opts: IdentifierOptions = DEFAU
  * Build a stable identifier map from an array of source strings.
  *
  * - Sorts inputs bytewise before processing (deterministic)
- * - Generates unique identifiers; collisions resolved with `__N` suffix (N=2,3,…)
+ * - Reserves every normalized base for its first sorted source.
+ * - Resolves collisions with the first free `__N` suffix (N=2,3,…).
  * - Returns a Map<originalSource, identifier> in input order
  */
 export function buildIdentifierMap(
@@ -113,18 +129,27 @@ export function buildIdentifierMap(
   // Sort indices bytewise by source value for deterministic collision resolution.
   const sortedIndices = sources.map((_, i) => i).sort((a, b) => cmpStr(sources[a], sources[b]));
 
-  const used = new Map<string, number>(); // identifier base → count
+  const bases = sources.map((source) => toTypeIdentifier(source, opts));
+  const occupied = new Set(bases);
+  const nextSuffix = new Map<string, number>();
   const identifiers = new Array<string>(sources.length);
 
   for (const idx of sortedIndices) {
-    const src = sources[idx];
-    let ident = toTypeIdentifier(src, opts);
-    const count = used.get(ident) ?? 0;
-    used.set(ident, count + 1);
-    if (count > 0) {
-      ident = `${ident}__${count + 1}`;
+    const base = bases[idx];
+    let suffix = nextSuffix.get(base);
+    if (suffix === undefined) {
+      identifiers[idx] = base;
+      nextSuffix.set(base, 2);
+      continue;
     }
-    identifiers[idx] = ident;
+    let identifier = `${base}__${suffix}`;
+    while (occupied.has(identifier)) {
+      suffix++;
+      identifier = `${base}__${suffix}`;
+    }
+    identifiers[idx] = identifier;
+    occupied.add(identifier);
+    nextSuffix.set(base, suffix + 1);
   }
 
   // Return in original input order
