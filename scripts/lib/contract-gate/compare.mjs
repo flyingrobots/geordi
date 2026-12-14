@@ -649,7 +649,15 @@ function evaluate(key, base, head, context) {
     state = 'removed';
     needsRecord = true;
     if (baseStatus === 'frozen') {
-      violations.push(violation('GEORDI_E_CONTRACT_FROZEN_REMOVED', key, `${key} is frozen and cannot be removed; raise the version and mark it superseded, keeping its schema and examples`, [context.registryPath]));
+      if (base.entry.packageRelease !== undefined) {
+        const retired = base.entry.packageRelease;
+        const next = [...context.headContracts.values()].find((entry) => entry.packageRelease?.name === retired.name);
+        if (next?.status !== 'frozen' || BigInt(next.packageRelease.major) <= BigInt(retired.major)) {
+          violations.push(violation('GEORDI_E_CONTRACT_FROZEN_REMOVED', key, `${key} is frozen; only a higher major of the same published, frozen package can replace it`, [context.registryPath]));
+        }
+      } else {
+        violations.push(violation('GEORDI_E_CONTRACT_FROZEN_REMOVED', key, `${key} is frozen and cannot be removed; raise the version and mark it superseded, keeping its schema and examples`, [context.registryPath]));
+      }
     } else if (baseStatus === 'superseded') {
       violations.push(violation('GEORDI_E_CONTRACT_SUPERSEDED_CHANGED', key, `${key} is superseded; its registry entry, schema and examples stay`, [context.registryPath]));
     }
@@ -678,7 +686,18 @@ function evaluate(key, base, head, context) {
         needsRecord = true;
         state = 'changed';
       }
-      if (baseStatus === 'frozen' && surfaces.some((line) => line.treatedAs === 'breaking')) {
+      const breaking = surfaces.some((line) => line.treatedAs === 'breaking');
+      if (baseStatus === 'frozen' && base.entry.packageRelease !== undefined) {
+        const previous = base.entry.packageRelease;
+        const next = head.entry.packageRelease;
+        const preOne = previous.major === '0';
+        const minorGrew = preOne && next !== undefined && BigInt(next.minor) > BigInt(previous.minor);
+        if (preOne && next !== undefined && BigInt(next.minor) < BigInt(previous.minor)) {
+          violations.push(violation('GEORDI_E_CONTRACT_FROZEN_BREAKING', key, `${key} is frozen; its release line moved backwards from 0.${previous.minor} to 0.${next.minor}. Keep the existing line or publish a higher one.`));
+        } else if (next === undefined || (breaking && !minorGrew)) {
+          violations.push(violation('GEORDI_E_CONTRACT_FROZEN_BREAKING', key, `${key} is frozen; an incompatible API needs a higher ${preOne ? '0.x minor or stable major' : 'major'} of the same package`));
+        }
+      } else if (baseStatus === 'frozen' && breaking) {
         const { id, version } = splitContract(key);
         violations.push(
           violation(
@@ -797,6 +816,13 @@ export function compare({ baseSnapshots, headSnapshots, baseRecords, headRecords
       const fits = (line) => (result.statusChange === null || statesChange(line)) && (result.classification !== 'breaking' || line.change === 'breaking');
       if (records.length === 0) {
         own.push(violation('GEORDI_E_CONTRACT_RECORD_MISSING', key, `${key} is ${result.state} (${result.classification}) and no new change record in contracts/changes/ names it`));
+      } else if (result.state === 'removed' && result.baseStatus === 'frozen' && base.get(key).entry.packageRelease !== undefined) {
+        // Removal is the sole event on a retired package key. Every new record for that key
+        // must describe it, including when another record has already acknowledged the break.
+        for (const line of records.filter((candidate) => candidate.change !== 'breaking')) {
+          line.state = 'invalid';
+          own.push(violation('GEORDI_E_CONTRACT_RECORD_UNDERSTATED', key, `${line.path} must describe retirement of frozen package key ${key} as breaking`, [line.path]));
+        }
       } else if (!records.some(fits)) {
         if (result.statusChange !== null && !records.some(statesChange)) {
           own.push(violation('GEORDI_E_CONTRACT_RECORD_MISSING', key, `${key} changed status from ${String(result.statusChange.from)} to ${String(result.statusChange.to)} and no change record states that status change`, records.map((line) => line.path)));

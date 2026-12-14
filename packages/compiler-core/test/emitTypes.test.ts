@@ -9,9 +9,11 @@ import {
   buildIdentifierMap,
   DEFAULT_OPTS,
 } from '../src/util/identifiers';
+import { compile } from '../src/compile/compile';
 import { TypeEmitter } from '../src/compile/emitTypes';
-import { stringifyCanonicalJson } from '../src/ports/json';
+import { parseJsonValue, stringifyCanonicalJson } from '../src/ports/json';
 import type { CanonicalSceneAst } from '../src/types/ast';
+import type { GeordiIr } from '../src/types';
 import type { JsonObject } from '../src/types/json';
 
 interface ExecSyncFailure {
@@ -96,6 +98,22 @@ describe('toTypeIdentifier', () => {
     expect(toTypeIdentifier('', { ...DEFAULT_OPTS, emptyFallback: 'Empty' })).toBe('Empty');
   });
 
+  it.each(['', '   ', '9Name', 'bad-name', 'Name\n', 'class', 'implements', 'package', '\u0558Name'])(
+    'uses Anonymous for the invalid configured fallback %j',
+    (emptyFallback) => {
+      const options = { ...DEFAULT_OPTS, emptyFallback };
+      expect(toTypeIdentifier('---', options)).toBe('Anonymous');
+      expect(toTypeIdentifier('normal-name', options)).toBe('NormalName');
+    },
+  );
+
+  it.each(['lowerCase', '$scene_2', 'Δelta', 'a\u200cb'])(
+    'preserves the configured fallback %j verbatim',
+    (emptyFallback) => {
+      expect(toTypeIdentifier('---', { ...DEFAULT_OPTS, emptyFallback })).toBe(emptyFallback);
+    },
+  );
+
   it('string of only separators → emptyFallback', () => {
     expect(toTypeIdentifier('---')).toBe(DEFAULT_OPTS.emptyFallback);
   });
@@ -106,6 +124,27 @@ describe('buildIdentifierMap', () => {
     const map = buildIdentifierMap(['header', 'footer']);
     expect(map.get('header')).toBe('Header');
     expect(map.get('footer')).toBe('Footer');
+  });
+
+  it('keeps suffix-shaped bases and returns unique values in caller order', () => {
+    const expected = new Map([
+      ['foo', 'Foo'],
+      ['foo!', 'Foo__3'],
+      ['foo__2', 'Foo__2'],
+    ]);
+    for (const sources of [['foo', 'foo!', 'foo__2'], ['foo__2', 'foo!', 'foo']]) {
+      const map = buildIdentifierMap(sources);
+      expect(map).toBeInstanceOf(Map);
+      expect([...map.keys()]).toEqual(sources);
+      expect([...map.values()]).toEqual(sources.map((source) => expected.get(source)));
+    }
+  });
+
+  it('skips consecutive occupied suffixes and preserves nested suffix-shaped bases', () => {
+    const sources = ['foo!', 'foo!!', 'foo', 'foo__2!', 'foo__2', 'foo__2__2', 'foo__3'];
+    expect([...buildIdentifierMap(sources).values()]).toEqual([
+      'Foo__4', 'Foo__5', 'Foo', 'Foo__2__3', 'Foo__2', 'Foo__2__2', 'Foo__3',
+    ]);
   });
 
   it('two sources normalizing to same identifier → earlier bytewise wins unsuffixed', () => {
@@ -193,6 +232,7 @@ describe('TypeEmitter', () => {
     expect(output).toContain(`export interface GroupNode {
   id: string;
   kind: "Group";
+  parentId?: NodeId;
   props: {
     x?: number;
     y?: number;
@@ -236,12 +276,13 @@ describe('TypeEmitter', () => {
     expect(shouldRunGeneratedTypesTsc({ TSC_GATE: '1' })).toBe(true);
   });
 
-  it('emitted TypeScript passes tsc --noEmit (C3 success gate)', () => {
+  it('emitted TypeScript passes tsc --noEmit (C3 success gate)', async () => {
     if (!shouldRunGeneratedTypesTsc()) {
       return;
     }
 
-    const ast = makeAst({
+    const ast = {
+      kind: 'Scene', astVersion: '1', scene: { id: 'scene:test', width: 800, height: 600 },
       nodes: [
         // 'type' is a reserved keyword — identifier guard must fire
         { id: 'type', kind: 'Rect', props: { width: 10, height: 10 }, zIndex: 1 },
@@ -249,11 +290,25 @@ describe('TypeEmitter', () => {
         { id: '🚀', kind: 'Text', props: { content: 'hi' }, zIndex: 2 },
         // Normal ids
         { id: 'header', kind: 'Group', props: {}, zIndex: 3 },
-        { id: 'bg', kind: 'Ellipse', props: { rx: 5, ry: 5 }, zIndex: 1 },
+        { id: 'bg', kind: 'Ellipse', props: { rx: 5, ry: 5 }, parentId: 'header', zIndex: 1 },
       ],
-    });
+    } satisfies JsonObject;
 
-    const output = new TypeEmitter(ast).emit();
+    const result = await compile({
+      format: 'canonical-ast-json',
+      source: stringifyCanonicalJson(ast),
+      options: {
+        target: 'geordi-ir',
+        emit: { irJson: true, tsTypes: true, jsonSchema: false, binaryPack: false },
+        strict: true,
+        failOnWarnings: false,
+        canonicalize: true,
+      },
+    });
+    expect(result.ok).toBe(true);
+    const ir = parseJsonValue(String(result.artifacts['scene.geordi.json'].content)) as GeordiIr;
+    expect(ir.nodes.find(node => node.id === 'bg')?.parentId).toBe('header');
+    const output = String(result.artifacts['types.ts'].content);
 
     const dir = mkdtempSync(join(tmpdir(), 'geordi-types-'));
     const file = join(dir, 'types.ts');
@@ -265,10 +320,15 @@ describe('TypeEmitter', () => {
           target: 'ES2022',
           skipLibCheck: true,
         },
-        include: ['types.ts'],
+        include: ['types.ts', 'consumer.ts'],
       } satisfies JsonObject;
       writeFileSync(join(dir, 'tsconfig.json'), stringifyCanonicalJson(tsconfig), 'utf8');
       writeFileSync(file, output, 'utf8');
+      writeFileSync(join(dir, 'consumer.ts'), [
+        "import type { EllipseNode, GroupNode } from './types';",
+        "export const root: GroupNode = { id: 'header', kind: 'Group', props: {} };",
+        "export const child: EllipseNode = { id: 'bg', parentId: 'header', kind: 'Ellipse', props: { rx: 5, ry: 5 } };",
+      ].join('\n'));
       // Run tsc in the temporary directory
       const requireFromTest = createRequire(import.meta.url);
       const tscPath = requireFromTest.resolve('typescript/bin/tsc');

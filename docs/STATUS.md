@@ -10,7 +10,10 @@ for current gate output.
 
 ## Current Position
 
-Geordi completed the following render-everywhere proofs. GitHub Issues tracks open work.
+The [render roadmap](https://github.com/flyingrobots/geordi/issues/149) tracks work toward matching
+canonical RGBA8 frames for declared profiles. The existing browser and native harnesses establish
+the fixture-specific claims below. The [render law](design/2026-11-render-law.md#decision)
+defines the requirement for a conforming implementation.
 
 1. Rectangle render-everywhere proof: complete.
 2. Stanford bunny mesh proof: complete for shared asset identity and coarse browser/native rendering

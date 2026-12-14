@@ -1,0 +1,37 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { expectCanonicalFrame, goldenFor, prepareFrameEvidence } from './frameEvidence.js';
+
+for (const fixture of ['geordi', 'text-0123']) {
+  test(`strict text ${fixture} reproduces the native frame`, async ({ page, browserName }, testInfo) => {
+    const id = `render-everywhere:strict-text:${fixture}`;
+    const directory = prepareFrameEvidence(id, browserName, testInfo);
+    const golden = goldenFor(id);
+    await page.goto(`/?textFixture=${fixture}`);
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    const canvas = page.locator('canvas[data-geordi-strict-text-canvas="true"]');
+    await expect(canvas).toBeVisible();
+    await expectCanonicalFrame(canvas, golden, `fixtures/render-everywhere/strict-text/${fixture}.strict-text.geordi.json`, directory, testInfo);
+    const report = page.locator('[data-geordi-strict-text-report]');
+    await expect(report).toContainText(`fixtureId=${id} `);
+    await expect(report).toContainText(`frameHash=${golden.hash}`);
+    await expect(report).toContainText('browser-wasm-outline-glyphs');
+  });
+}
+
+for (const [name, original, expected] of [
+  ['bad-outline-command', 'outline-evidence', 'GEORDI_TEXT_EVIDENCE_BAD_COMMAND'],
+  ['unsupported-paint', 'outline-evidence', 'GEORDI_TEXT_EVIDENCE_UNSUPPORTED_PAINT'],
+  ['missing-glyph-evidence', 'outline-evidence', 'GEORDI_TEXT_EVIDENCE_MISSING_GLYPH'],
+  ['unknown-glyph-evidence', 'outline-evidence', 'GEORDI_TEXT_EVIDENCE_UNKNOWN_GLYPH'],
+  ['bad-line-box', 'strict-text', 'GEORDI_TEXT_EVIDENCE_OUTSIDE_LINE_BOX'],
+] as const) {
+  test(`strict text preserves the ${name} refusal`, async ({ page }) => {
+    const bytes = readFileSync(new URL(`../../../fixtures/render-everywhere/strict-text/failures/${name}.${original}.geordi.json`, import.meta.url));
+    await page.route(`**/geordi.${original}.geordi.json`, route => route.fulfill({ body: bytes, contentType: 'application/json' }));
+    await page.goto('/');
+    const alert = page.getByRole('alert');
+    await expect(alert).toHaveAttribute('data-diagnostic-code', expected);
+    await expect(page.locator('[data-geordi-strict-text-canvas]')).toHaveCount(0);
+  });
+}

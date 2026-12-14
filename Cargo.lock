@@ -679,6 +679,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "geordi-raster-wasm"
+version = "0.1.0"
+dependencies = [
+ "geordi-ir",
+ "geordi-renderer",
+ "serde_json",
+]
+
+[[package]]
 name = "geordi-renderer"
 version = "0.1.0"
 dependencies = [

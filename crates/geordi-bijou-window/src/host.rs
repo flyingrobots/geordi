@@ -1,4 +1,4 @@
-//! Fixed-size, close-only native surface lifecycle.
+//! Native surface lifecycle and whole-cell placement in physical pixels.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -13,7 +13,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::window::{Window, WindowButtons, WindowId};
+use winit::window::{Window, WindowId};
 
 #[derive(Debug)]
 pub(super) struct Failure {
@@ -80,16 +80,28 @@ impl ApplicationHandler for App<'_> {
         let Some(gpu) = &mut self.gpu else {
             return;
         };
-        match event {
-            WindowEvent::CloseRequested => events.exit(),
-            WindowEvent::RedrawRequested => {
-                if let Err(error) = gpu.present() {
-                    self.error = Some(error);
-                    events.exit();
-                }
+        let result = match event {
+            WindowEvent::CloseRequested => {
+                events.exit();
+                return;
             }
-            WindowEvent::Occluded(false) => gpu.window.request_redraw(),
-            _ => {}
+            WindowEvent::RedrawRequested => gpu.handle_change(Change::Redraw),
+            WindowEvent::Resized(size) => gpu.handle_change(Change::Resize(size)),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                gpu.handle_change(Change::Scale(scale_factor))
+            }
+            WindowEvent::Occluded(hidden) => {
+                gpu.occluded = hidden;
+                if !hidden {
+                    gpu.window.request_redraw();
+                }
+                return;
+            }
+            _ => return,
+        };
+        if let Err(error) = result {
+            self.error = Some(error);
+            events.exit();
         }
     }
 }
@@ -138,6 +150,106 @@ fn configure_surface(
     gpu_checked(device, || surface.configure(device, config))
 }
 
+#[derive(Clone, Copy)]
+enum Change {
+    Scale(f64),
+    Resize(PhysicalSize<u32>),
+    Redraw,
+}
+
+#[derive(Debug, PartialEq)]
+enum Action {
+    RequestRedraw,
+    Resize(PhysicalSize<u32>, f64),
+    Present,
+}
+
+// Winit can deliver the scale notification before the platform commits its
+// proposed physical size. Defer that lookup until resize or our own redraw.
+fn next_action(
+    change: Change,
+    pending_scale: &mut Option<f64>,
+    size: impl FnOnce() -> PhysicalSize<u32>,
+    scale: impl FnOnce() -> f64,
+) -> Action {
+    match change {
+        Change::Scale(factor) => {
+            *pending_scale = Some(factor);
+            Action::RequestRedraw
+        }
+        Change::Resize(size) => Action::Resize(size, pending_scale.take().unwrap_or_else(scale)),
+        Change::Redraw => pending_scale
+            .take()
+            .map_or(Action::Present, |factor| Action::Resize(size(), factor)),
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Layout {
+    width: u32,
+    height: u32,
+    scale: f64,
+    visible: (u32, u32),
+}
+
+impl Layout {
+    const fn new(size: PhysicalSize<u32>, scale: f64, grid: (u32, u32), cell: (u32, u32)) -> Self {
+        let cols = size.width / cell.0;
+        let rows = size.height / cell.1;
+        Self {
+            width: size.width,
+            height: size.height,
+            scale,
+            visible: (
+                if cols < grid.0 { cols } else { grid.0 } * cell.0,
+                if rows < grid.1 { rows } else { grid.1 } * cell.1,
+            ),
+        }
+    }
+
+    fn receipt(self, base: &serde_json::Value) -> serde_json::Value {
+        let mut facts = base.clone();
+        facts["surfaceWidthPx"] = self.width.into();
+        facts["surfaceHeightPx"] = self.height.into();
+        facts["scaleFactor"] = self.scale.into();
+        facts["visibleGridWidthPx"] = self.visible.0.into();
+        facts["visibleGridHeightPx"] = self.visible.1.into();
+        facts
+    }
+
+    const fn supported(self, max_dimension: u32) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self.width <= max_dimension
+            && self.height <= max_dimension
+    }
+
+    const fn may_acquire(
+        self,
+        max_dimension: u32,
+        occluded: bool,
+        minimized: Option<bool>,
+    ) -> bool {
+        self.supported(max_dimension) && !occluded && !matches!(minimized, Some(true))
+    }
+}
+
+trait ResizeSurface {
+    fn max_dimension(&self) -> u32;
+    fn set_layout(&mut self, layout: Layout);
+    fn configure(&mut self, layout: Layout) -> Result<(), Failure>;
+    fn present_resize(&mut self) -> Result<(), Failure>;
+}
+
+fn resize_surface(target: &mut impl ResizeSurface, layout: Layout) -> Result<(), Failure> {
+    target.set_layout(layout);
+    if !layout.supported(target.max_dimension()) {
+        return Ok(());
+    }
+    target.configure(layout)?;
+    target.present_resize()
+}
+
 struct Presenter {
     window: Arc<Window>,
     instance: wgpu::Instance,
@@ -148,6 +260,13 @@ struct Presenter {
     transfer: Transfer,
     evidence: Option<serde_json::Value>,
     recovering: bool,
+    occluded: bool,
+    pending_scale: Option<f64>,
+    max_dimension: u32,
+    layout: Layout,
+    base_evidence: serde_json::Value,
+    grid: (u32, u32),
+    cell: (u32, u32),
 }
 
 impl Presenter {
@@ -160,8 +279,7 @@ impl Presenter {
         let attributes = Window::default_attributes()
             .with_title("Geordi — Bijou cells")
             .with_inner_size(requested)
-            .with_resizable(false)
-            .with_enabled_buttons(WindowButtons::CLOSE);
+            .with_resizable(true);
         let window = Arc::new(
             events
                 .create_window(attributes)
@@ -182,14 +300,12 @@ impl Presenter {
             detail: e.to_string(),
         })?;
         let size = window.inner_size();
-        if size.width < requested.width || size.height < requested.height {
-            return Err(display_error(
-                "the window cannot accommodate the requested physical canvas",
-            ));
-        }
+        let grid = (scene.frame.width_cells, scene.frame.height_cells);
+        let cell = (scene.frame.cell_px_w, scene.frame.cell_px_h);
+        let layout = Layout::new(size, window.scale_factor(), grid, cell);
         let caps = surface.get_capabilities(&adapter);
         let mut config = surface
-            .get_default_config(&adapter, size.width, size.height)
+            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or_else(|| display_error("adapter cannot present to this window"))?;
         config.format = [
             wgpu::TextureFormat::Bgra8Unorm,
@@ -218,15 +334,20 @@ impl Presenter {
             &scene.pack,
             &scene.frame,
         )?;
-        configure_surface(&surface, &device, &config)?;
+        let max_dimension = device.limits().max_texture_dimension_2d;
+        window.set_max_inner_size(Some(PhysicalSize::new(max_dimension, max_dimension)));
+        if layout.supported(max_dimension) {
+            configure_surface(&surface, &device, &config)?;
+        }
         let transfer = gpu_checked(&device, || Transfer::new(&device, config.format, &target))?;
         let info = adapter.get_info();
-        let evidence = Some(serde_json::json!({
+        let base_evidence = serde_json::json!({
             "preparedBufferSha256":scene.prepared.sha256(), "frameRgbaSha256":sha256_hex(&rgba),
             "assembledWgslSha256":scene.shader.assembled_wgsl_sha256, "frameSource":"offscreen-target",
-            "surfaceWidthPx":size.width,"surfaceHeightPx":size.height,"scaleFactor":window.scale_factor(),
+            "presentMode": format!("{:?}",config.present_mode),
             "adapter":info.name,"backend":info.backend.to_str(),
-        }));
+        });
+        let evidence = Some(layout.receipt(&base_evidence));
         Ok(Self {
             window,
             instance,
@@ -237,10 +358,45 @@ impl Presenter {
             transfer,
             evidence,
             recovering: false,
+            pending_scale: None,
+            occluded: false,
+            max_dimension,
+            base_evidence,
+            layout,
+            grid,
+            cell,
         })
     }
+    fn handle_change(&mut self, event: Change) -> Result<(), Failure> {
+        let action = next_action(
+            event,
+            &mut self.pending_scale,
+            || self.window.inner_size(),
+            || self.window.scale_factor(),
+        );
+        match action {
+            Action::RequestRedraw => {
+                self.window.request_redraw();
+                Ok(())
+            }
+            Action::Resize(size, scale) => self.resize(size, scale),
+            Action::Present => self.present(),
+        }
+    }
+
+    fn resize(&mut self, size: PhysicalSize<u32>, scale: f64) -> Result<(), Failure> {
+        resize_surface(self, Layout::new(size, scale, self.grid, self.cell))
+    }
+
     fn present(&mut self) -> Result<(), Failure> {
         use wgpu::CurrentSurfaceTexture as Acquired;
+        if !self.layout.may_acquire(
+            self.max_dimension,
+            self.occluded,
+            self.window.is_minimized(),
+        ) {
+            return Ok(());
+        }
         let surface = self
             .surface
             .as_ref()
@@ -278,6 +434,7 @@ impl Presenter {
                 &frame
                     .texture
                     .create_view(&wgpu::TextureViewDescriptor::default()),
+                self.layout.visible,
             );
         })?;
         self.window.pre_present_notify();
@@ -289,6 +446,32 @@ impl Presenter {
                 self.window.request_redraw();
             },
         )
+    }
+}
+
+impl ResizeSurface for Presenter {
+    fn max_dimension(&self) -> u32 {
+        self.max_dimension
+    }
+    fn set_layout(&mut self, layout: Layout) {
+        self.layout = layout;
+        self.evidence = Some(layout.receipt(&self.base_evidence));
+    }
+
+    fn configure(&mut self, layout: Layout) -> Result<(), Failure> {
+        self.config.width = layout.width;
+        self.config.height = layout.height;
+        configure_surface(
+            self.surface
+                .as_ref()
+                .ok_or_else(|| fault("surface missing"))?,
+            &self.device,
+            &self.config,
+        )
+    }
+
+    fn present_resize(&mut self) -> Result<(), Failure> {
+        self.present()
     }
 }
 
@@ -423,3 +606,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "resize_tests.rs"]
+mod resize_tests;

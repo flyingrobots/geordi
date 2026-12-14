@@ -233,6 +233,17 @@ impl RenderedImage {
         geordi_ray_traced_image_hash(&self.rgba)
     }
 
+    /// Canonical `geordi-frame-hash/1` over dimensions, pixel format and straight RGBA8 bytes.
+    ///
+    /// # Errors
+    /// Returns a buffer-size error when the dimensions do not fit the profile's unsigned 32-bit fields.
+    pub fn frame_hash(&self) -> Result<String, GeordiRenderError> {
+        let width = u32::try_from(self.width).map_err(|_| GeordiRenderError::buffer_size())?;
+        let height = u32::try_from(self.height).map_err(|_| GeordiRenderError::buffer_size())?;
+        geordi_raster::frame_hash_rgba8(width, height, &self.rgba)
+            .ok_or_else(GeordiRenderError::buffer_size)
+    }
+
     /// Image width in pixels.
     #[must_use]
     pub const fn width(&self) -> usize {
@@ -866,8 +877,7 @@ pub fn render_strict_text_outline_glyphs_to_image(
     validate_geordi_strict_text_evidence_line_boxes(fixture, evidence)
         .map_err(GeordiStrictTextRenderError::evidence_validation)?;
 
-    let width = fixed_to_canvas_dimension(max_line_box_right(fixture)?)?;
-    let height = fixed_to_canvas_dimension(max_line_box_bottom(fixture)?)?;
+    let (width, height) = strict_text_canvas_dimensions(fixture)?;
     let mut image = RenderedImage::new(width, height)
         .map_err(|_error| GeordiStrictTextRenderError::buffer_size())?;
     let paint = strict_text_paint(evidence)?;
@@ -905,8 +915,8 @@ pub fn render_strict_text_outline_glyphs_to_image(
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct RenderRect {
-    height: usize,
-    width: usize,
+    height: i64,
+    width: i64,
     x: i64,
     y: i64,
 }
@@ -928,40 +938,73 @@ impl RenderRect {
             .as_ref()
             .ok_or_else(|| GeordiRenderError::integer(&node.id, "props"))?;
         Ok(Self {
-            height: positive_dimension_to_usize(&node.id, "height", props.height)?,
-            width: positive_dimension_to_usize(&node.id, "width", props.width)?,
+            height: positive_dimension_to_i64(&node.id, "height", props.height)?,
+            width: positive_dimension_to_i64(&node.id, "width", props.width)?,
             x: coordinate_to_i64(&node.id, "x", props.x)?,
             y: coordinate_to_i64(&node.id, "y", props.y)?,
         })
     }
 }
 
+// Integer IR rectangles have opaque paint and full coverage at every interior pixel.
+// Clip in the wider IR domain before translating each visible tile onto the Q24.8 grid.
+// Copying only painted tiles preserves the renderer's transparent background and scene order.
 fn draw_rect(
     image: &mut RenderedImage,
     rect: RenderRect,
     fill: [u8; 4],
 ) -> Result<(), GeordiRenderError> {
-    let image_width = i64::try_from(image.width).map_err(|_| GeordiRenderError::buffer_size())?;
-    let image_height = i64::try_from(image.height).map_err(|_| GeordiRenderError::buffer_size())?;
-    let rect_width = i64::try_from(rect.width).map_err(|_| GeordiRenderError::buffer_size())?;
-    let rect_height = i64::try_from(rect.height).map_err(|_| GeordiRenderError::buffer_size())?;
-
-    let start_x = rect.x.max(0);
-    let start_y = rect.y.max(0);
-    let end_x = rect.x.saturating_add(rect_width).min(image_width).max(0);
-    let end_y = rect.y.saturating_add(rect_height).min(image_height).max(0);
-
-    for y in start_y..end_y {
-        for x in start_x..end_x {
-            image.set_pixel(
-                usize::try_from(x).map_err(|_| GeordiRenderError::buffer_size())?,
-                usize::try_from(y).map_err(|_| GeordiRenderError::buffer_size())?,
-                fill,
-            )?;
+    const TILE: usize = 512;
+    let clip = |origin: i64,
+                length: i64,
+                limit: usize|
+     -> Result<core::ops::Range<usize>, GeordiRenderError> {
+        let limit = i64::try_from(limit).map_err(|_| GeordiRenderError::buffer_size())?;
+        let start = usize::try_from(origin.clamp(0, limit))
+            .map_err(|_| GeordiRenderError::buffer_size())?;
+        let end = usize::try_from(origin.saturating_add(length).clamp(0, limit))
+            .map_err(|_| GeordiRenderError::buffer_size())?;
+        Ok(start..end)
+    };
+    let xs = clip(rect.x, rect.width, image.width)?;
+    let ys = clip(rect.y, rect.height, image.height)?;
+    for y in ys.clone().step_by(TILE) {
+        for x in xs.clone().step_by(TILE) {
+            let w = (xs.end - x).min(TILE);
+            let h = (ys.end - y).min(TILE);
+            let zero = raster_pixels(0)?;
+            let path = geordi_raster::Path::rect(zero, zero, raster_pixels(w)?, raster_pixels(h)?)
+                .map_err(|_| GeordiRenderError::buffer_size())?;
+            let mut tile = geordi_raster::Frame::new(w, h, [0; 3])
+                .map_err(|_| GeordiRenderError::buffer_size())?;
+            tile.fill_path(&path, FillRule::NonZero, fill)
+                .map_err(|_| GeordiRenderError::buffer_size())?;
+            for (dy, row) in tile.to_straight_rgba8().chunks_exact(w * 4).enumerate() {
+                let start = ((y + dy) * image.width + x) * 4;
+                image.rgba[start..start + row.len()].copy_from_slice(row);
+            }
         }
     }
-
     Ok(())
+}
+
+fn raster_pixels(pixels: usize) -> Result<RasterCoord, GeordiRenderError> {
+    let integer = i32::try_from(pixels).map_err(|_| GeordiRenderError::buffer_size())?;
+    RasterCoord::from_q32_32_raw(i64::from(integer) << 32)
+        .map_err(|_| GeordiRenderError::buffer_size())
+}
+
+/// Computes the native strict-text canvas extent before allocating pixels.
+///
+/// # Errors
+/// Returns a coordinate or buffer-size diagnostic if the extent cannot be represented.
+pub fn strict_text_canvas_dimensions(
+    fixture: &GeordiStrictTextFixtureManifest,
+) -> Result<(usize, usize), GeordiStrictTextRenderError> {
+    Ok((
+        fixed_to_canvas_dimension(max_line_box_right(fixture)?)?,
+        fixed_to_canvas_dimension(max_line_box_bottom(fixture)?)?,
+    ))
 }
 
 fn max_line_box_right(
@@ -1146,16 +1189,16 @@ fn scene_dimension_to_usize(value: f64) -> Result<usize, GeordiRenderError> {
     integer_f64_to_usize("__scene__", "dimension", value)
 }
 
-fn positive_dimension_to_usize(
+fn positive_dimension_to_i64(
     node_id: &str,
     property: &str,
     value: f64,
-) -> Result<usize, GeordiRenderError> {
+) -> Result<i64, GeordiRenderError> {
     if value <= 0.0 {
         return Err(GeordiRenderError::integer(node_id, property));
     }
 
-    integer_f64_to_usize(node_id, property, value)
+    coordinate_to_i64(node_id, property, value)
 }
 
 fn integer_f64_to_usize(
@@ -1364,6 +1407,28 @@ mod tests {
         let requirement = runtime_error_requirement(assert_native_runtime_profile(&ir));
 
         assert_eq!(requirement.as_deref(), Some("irVersion=geordi-ir/2"));
+        Ok(())
+    }
+
+    #[test]
+    fn clips_wide_rectangles_before_quantization_and_preserves_transparent_pixels()
+    -> Result<(), GeordiRendererTestError> {
+        let mut ir = load_geordi_ir(fixture_path("hello-panel/scene.geordi.json"))?;
+        ir.scene.height = 3.0;
+        ir.nodes.truncate(1);
+        if let Some(props) = ir.nodes[0].props.as_mut() {
+            // The left edge is outside Q24.8. The visible part crosses a tile boundary.
+            props.x = -10_000_000.0;
+            props.width = 10_000_600.0;
+            props.y = -1.0;
+            props.height = 3.0;
+        }
+        let image = render_geordi_to_image(&ir)?;
+        for x in [0, 511, 512, 599] {
+            assert_eq!(image.pixel_at(x, 1), Some([16, 24, 32, 255]));
+        }
+        assert_eq!(image.pixel_at(600, 1), Some([0; 4]));
+        assert_eq!(image.pixel_at(0, 2), Some([0; 4]));
         Ok(())
     }
 

@@ -31,7 +31,7 @@ text-prep input (source text, font intent, prepared glyph runs, line boxes)
 -> generated strict text fixture + generation plan
 -> content-addressed font pack
 -> fixture-local outline evidence pack
--> browser Canvas path rendering
+-> browser WebAssembly outline rendering
 -> native Rust software outline rendering
 -> metadata, probe-policy, and no-platform-text-API gates
 ```
@@ -66,7 +66,7 @@ sampled frames. The bunny path is a mesh sanity proof, not a pixel-identical 3D 
 The strict text demo proves another separate claim: the browser and native harnesses can load a
 checked-in `geordi-strict-positioned-glyph-run/1` fixture, verify the content-addressed font pack and
 fixture-local `outlinePaths` evidence, draw glyph outlines without platform text APIs, and compare
-metadata plus scoped probes. This is not a general text-rendering claim and it is not a `geordi-ir/1`
+metadata, scoped probes, and both native golden frame hashes. This is not a general text-rendering claim and it is not a `geordi-ir/1`
 text-node claim.
 
 The shared fixture is:
@@ -192,7 +192,7 @@ strict text contract as the manually authored canonical fixtures.
 The browser `Text` panel and native `--strict-text-smoke` mode currently agree on:
 
 ```text
-rendererName=browser-canvas-outline-glyphs
+rendererName=browser-wasm-outline-glyphs
 fixtureId=render-everywhere:strict-text:geordi
 evidenceKind=outlinePaths
 textProfile=geordi-strict-positioned-glyph-run/1
@@ -215,8 +215,7 @@ fixture directory and feeds both runtime gates from it.
 This demo does not claim general deterministic text. The strict text path is a separate prepared
 artifact proof, outside `geordi-ir/1`, that renders positioned glyph evidence. It does not shape
 strings, resolve host fonts, wrap lines, use CSS text, or provide a broad `shape.text` feature.
-Semantic strings are metadata only and must not determine pixels. The strict text path does not claim
-full antialiasing identity across browser and native rasterizers.
+Semantic strings are metadata only and must not determine pixels. The two canonical strict-text fixtures compare the full straight RGBA8 frames, including antialiased edges, before browser presentation.
 
 This demo does not claim GPU shader parity. The browser package name includes `runtime-webgl`, but
 the current browser implementation is a Canvas 2D proof path. The native Rust harness renders the
@@ -253,7 +252,7 @@ Open the Vite URL printed by the command. The page should show:
   IR version `geordi-ir/1`, numeric profile `geordi-finite-binary64/1`, and feature requirements
   `geordi/core/1, layout.resolved, shape.rect, paint.solid`
 - the strict positioned glyph-run canvas after selecting `Text`
-- collapsed `Text metadata` including renderer `browser-canvas-outline-glyphs`,
+- collapsed `Text metadata` including renderer `browser-wasm-outline-glyphs`,
   `render-everywhere:strict-text:geordi`, `outlinePaths`,
   `geordi-strict-positioned-glyph-run/1`, `geordi-fixed-26.6/1`, and
   `semanticTextAffectsPixels=false`

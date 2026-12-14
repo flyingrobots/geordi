@@ -1,4 +1,4 @@
-import { ParseError, GeordiErrorCode, parseJsonValue } from '@flyingrobots/geordi-compiler-core';
+import { ParseError, GeordiErrorCode, deterministicId, parseJsonValue } from '@flyingrobots/geordi-compiler-core';
 import type { Diagnostic, JsonObject, JsonValue, NodeKind, SourceRef } from '@flyingrobots/geordi-compiler-core';
 import { isGeordiNodeKind } from '../directives/geordiDirectives.js';
 import {
@@ -103,8 +103,8 @@ export function extractNodes(
     const kind = kindRaw;
 
     // Extract geometry
-    const x = readOptionalFloatArg(argContext, 'x') ?? 0;
-    const y = readOptionalFloatArg(argContext, 'y') ?? 0;
+    const x = readOptionalFloatArg(argContext, 'x');
+    const y = readOptionalFloatArg(argContext, 'y');
     const width = readOptionalFloatArg(argContext, 'width');
     const height = readOptionalFloatArg(argContext, 'height');
     const zIndex = readOptionalIntArg(argContext, 'zIndex');
@@ -128,11 +128,25 @@ export function extractNodes(
       }
     }
 
+    const geometry = { x, y, width, height };
+    for (const property of ['x', 'y', 'width', 'height'] as const) {
+      const value = geometry[property];
+      if (value === undefined || !props || !Object.hasOwn(props, property) || props[property] === value) continue;
+      const nodeId = id ?? deterministicId('node', scene.typeName, field.name.value);
+      diagnostics.push({
+        code: GeordiErrorCode.W_PROP_OVERRIDDEN,
+        severity: 'warning',
+        message: `Node "${nodeId}": directive ${property} overrides props.${property}`,
+        details: { nodeId, property },
+        location: sourceRef,
+      });
+    }
+
     nodes.push({
       fieldName: field.name.value,
       kind,
-      x,
-      y,
+      x: x ?? 0,
+      y: y ?? 0,
       width,
       height,
       zIndex,
