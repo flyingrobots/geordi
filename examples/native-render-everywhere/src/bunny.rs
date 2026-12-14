@@ -1079,22 +1079,20 @@ fn minifb_buffer_from_rgba(
     width: usize,
     height: usize,
 ) -> Result<Vec<u32>, NativeBunnyWindowError> {
-    let mut buffer = Vec::with_capacity(
-        width
-            .checked_mul(height)
-            .ok_or_else(NativeBunnyWindowError::buffer_size)?,
-    );
-
-    for rgba in rgba.as_chunks::<4>().0 {
-        let red = u32::from(rgba[0]);
-        let green = u32::from(rgba[1]);
-        let blue = u32::from(rgba[2]);
-        buffer.push((red << 16) | (green << 8) | blue);
-    }
-
-    if buffer.is_empty() {
+    let byte_count = width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(NativeBunnyWindowError::buffer_size)?;
+    if byte_count == 0 || byte_count != rgba.len() {
         return Err(NativeBunnyWindowError::buffer_size());
     }
+
+    let buffer = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&[red, green, blue, _]| u32::from_be_bytes([0, red, green, blue]))
+        .collect();
 
     Ok(buffer)
 }
@@ -1734,6 +1732,39 @@ mod tests {
         validate_vertex_properties, write_bunny_summary,
     };
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn window_buffer_requires_exact_nonzero_rgba_dimensions()
+    -> Result<(), super::NativeBunnyWindowError> {
+        let rgba = [1, 2, 3, 0, 4, 5, 6, 255];
+        assert_eq!(
+            super::minifb_buffer_from_rgba(&rgba, 2, 1)?,
+            [0x0001_0203, 0x0004_0506]
+        );
+        for (bytes, width, height) in [
+            (&rgba[..7], 2, 1),
+            (&rgba[..4], 2, 1),
+            (&rgba[..5], 1, 1),
+            (&rgba[..], 1, 1),
+            (&rgba[..0], 0, 2),
+            (&rgba[..], 0, 2),
+            (&rgba[..], 2, 0),
+            (&rgba[..], usize::MAX, 2),
+            (&rgba[..], usize::MAX / 4 + 1, 1),
+        ] {
+            assert!(
+                matches!(
+                    super::minifb_buffer_from_rgba(bytes, width, height),
+                    Err(super::NativeBunnyWindowError {
+                        source: super::NativeBunnyWindowErrorSource::BufferSize
+                    })
+                ),
+                "accepted {} bytes for {width} × {height}",
+                bytes.len()
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn compares_authored_bounds_before_coordinate_quantization()

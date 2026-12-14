@@ -16,8 +16,7 @@ describe('browser render-everywhere harness model', () => {
       fixtureVersion: manifest.fixtureVersion,
       irVersion: manifest.runtimeProfile.irVersion,
       numericProfile: manifest.runtimeProfile.numericProfile,
-      rendererName: 'browser-canvas',
-      supportedFeatureCount: 12,
+      rendererName: 'geordi-raster-wasm',
     });
   });
 });

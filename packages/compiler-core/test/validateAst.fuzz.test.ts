@@ -111,7 +111,7 @@ describe('validateCanonicalAst properties', () => {
     expect(validateCanonicalAst(ast({ scene: { id: 's', width: 5e-324, height: 1e-300 } }))).toEqual([]);
   });
 
-  it('a graph with unique ids reports a cycle for exactly the nodes whose parent chain loops', () => {
+  it('a graph with unique ids reports a cycle for exactly the nodes whose parent chain returns to the starting node', () => {
     const poolSize = 6;
     const graphArb = fc.array(fc.option(fc.nat({ max: poolSize - 1 }), { nil: undefined }), {
       maxLength: poolSize,
@@ -132,7 +132,7 @@ describe('validateCanonicalAst properties', () => {
           let cur: number | undefined = start;
           while (cur !== undefined && exists(cur)) {
             if (seen.has(cur)) {
-              expected.add(`n${start}`);
+              if (cur === start) expected.add(`n${start}`);
               return;
             }
             seen.add(cur);

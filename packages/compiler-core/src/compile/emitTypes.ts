@@ -150,6 +150,7 @@ export class TypeEmitter {
     tokens.push(`export interface ${ifaceName} {\n`);
     tokens.push('  id: string;\n');
     tokens.push(`  kind: "${kind}";\n`);
+    tokens.push('  parentId?: NodeId;\n');
     tokens.push('  props: {\n');
     for (const [propName, propType, required] of props) {
       const opt = required ? '' : '?';
