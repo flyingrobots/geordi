@@ -147,3 +147,18 @@ fixture id without using runtime shaping, host font lookup, fallback, wrapping, 
 font axes. The generation plan remains audit data and explicitly declares
 `mayFeedStrictRenderer: false` until generated evidence, receipts, generated output manifests, and
 comparison gates land in later slices.
+
+## Native integer raster frames
+
+The native renderer adds each positioned glyph origin to its 26.6 outline
+coordinates, shifts the result left by two bits into signed Q24.8, and fills the
+combined contours with nonzero winding. Coverage controls alpha on a transparent
+canvas. Fully transparent pixels contain four zero bytes. The golden manifest
+pins the straight RGBA8 output for GEORDI (192 × 64) and text-0123 (224 × 64).
+
+For GEORDI, fractional edge coverage raises the number of nontransparent pixels
+from 2,092 to 2,698. The inclusive bounds grow from (2, 13)–(175, 47) to
+(2, 13)–(176, 48). The existing evidence-derived policy already permits this
+last row and column. All six interior fill probes and both exterior transparent
+probes retain their coordinates, tolerances and expected bytes. Browser Canvas
+2D uses these coarse probes until the WASM port in [#102](https://github.com/flyingrobots/geordi/issues/102).

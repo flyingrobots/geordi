@@ -3,8 +3,8 @@
 //! Oracles:
 //!
 //! - `binary64_reference` is the camera, projection and edge-drawing code of `bunny.rs` at commit
-//!   `fe8b95b` (the last binary64 version), copied with only `pub(super)` visibility added. It is the
-//!   differential oracle for the whole frame and for every projected position.
+//!   `fe8b95b` (the last binary64 version). It reads the authored PLY positions separately
+//!   and supplies the reference frame and projected positions.
 //! - The recorded digests are change detectors (class 5): SHA-256 of the RGBA bytes that commit
 //!   `fe8b95b` rendered, recorded by running that commit, not this one.
 
@@ -26,8 +26,9 @@ const FRAMES_PER_TURN: u64 = 480;
 /// rotated position and the eye (half a raw unit per coordinate, under 0.9 raw units each after
 /// the dot product with a unit row), the look-at basis (at most one raw unit per component, so
 /// under 2 raw units over an offset whose components sum to under 2), and the four rounded
-/// products and the rounded translation entry (half a raw unit each, 2.5). That is under 7; the
-/// budget is 8.
+/// products and the rounded translation entry (half a raw unit each, 2.5). Mesh ingress adds at
+/// most sqrt(3)/2 raw unit of position error in Euclidean norm. Rotation preserves that norm,
+/// and projection onto a unit view row cannot increase it. The total stays below 8.
 const VIEW_ERROR_RAW_UNITS: f64 = 8.0;
 
 /// Allowance in pixels for the steps after the divide: half a raw NDC unit times half the
@@ -89,6 +90,7 @@ mod binary64_reference {
 
     pub(super) fn render_bunny_wireframe(
         mesh: &PlyMesh,
+        positions: &[[f64; 3]],
         fixture: &BunnyMeshFixtureManifest,
         style: BunnyRenderStyle,
         angle_radians: f64,
@@ -101,9 +103,9 @@ mod binary64_reference {
         let context = projection_context(fixture);
 
         for face in &mesh.faces {
-            let first = project_position(mesh.vertices[face[0]].position, context, angle_radians);
-            let second = project_position(mesh.vertices[face[1]].position, context, angle_radians);
-            let third = project_position(mesh.vertices[face[2]].position, context, angle_radians);
+            let first = project_position(positions[face[0]], context, angle_radians);
+            let second = project_position(positions[face[1]], context, angle_radians);
+            let third = project_position(positions[face[2]], context, angle_radians);
             draw_projected_edge(&mut image, style.material, first, second);
             draw_projected_edge(&mut image, style.material, second, third);
             draw_projected_edge(&mut image, style.material, third, first);
@@ -218,6 +220,27 @@ fn bunny_path() -> PathBuf {
         .join("../../fixtures/render-everywhere/assets/stanford-bunny")
 }
 
+// Read authored coordinates independently so a regression in fixed ingress is visible.
+fn reference_positions(count: usize) -> Result<Vec<[f64; 3]>, Box<dyn std::error::Error>> {
+    let source = include_str!(
+        "../../../../fixtures/render-everywhere/assets/stanford-bunny/bun_zipper_res3.ply"
+    );
+    let (_, body) = source
+        .split_once("end_header\n")
+        .ok_or("missing PLY header")?;
+    let mut positions = Vec::new();
+    for row in body.lines().take(count) {
+        let mut fields = row.split_ascii_whitespace();
+        let mut position = [0.0; 3];
+        for coordinate in &mut position {
+            *coordinate = fields.next().ok_or("missing coordinate")?.parse()?;
+        }
+        positions.push(position);
+    }
+    assert_eq!(positions.len(), count);
+    Ok(positions)
+}
+
 fn frame_angle(loaded: &LoadedBunnyFixture, frame_index: u64) -> f64 {
     create_bunny_frame_report(
         frame_index,
@@ -308,13 +331,15 @@ impl SplitMix64 {
 
 #[test]
 fn every_frame_of_a_full_turn_draws_the_same_pixels_as_the_binary64_path()
--> Result<(), NativeBunnyError> {
+-> Result<(), Box<dyn std::error::Error>> {
     let loaded = load_bunny_fixture(&bunny_path(), 0)?;
+    let positions = reference_positions(loaded.mesh.vertices.len())?;
 
     for frame_index in 0..FRAMES_PER_TURN {
         let fixed = render_frame(&loaded, frame_index);
         let reference = binary64_reference::render_bunny_wireframe(
             &loaded.mesh,
+            &positions,
             &loaded.fixture,
             loaded.style,
             frame_angle(&loaded, frame_index),
@@ -330,8 +355,9 @@ fn every_frame_of_a_full_turn_draws_the_same_pixels_as_the_binary64_path()
 
 #[test]
 fn fixture_vertex_positions_stay_within_the_bound_of_the_binary64_path()
--> Result<(), NativeBunnyError> {
+-> Result<(), Box<dyn std::error::Error>> {
     let loaded = load_bunny_fixture(&bunny_path(), 0)?;
+    let positions = reference_positions(loaded.mesh.vertices.len())?;
     let reference_context = binary64_reference::projection_context(&loaded.fixture);
     let axis = normalize_vector3(loaded.fixture.playback.axis);
     let mut comparison = PositionComparison::default();
@@ -340,9 +366,18 @@ fn fixture_vertex_positions_stay_within_the_bound_of_the_binary64_path()
         let angle = frame_angle(&loaded, frame_index);
         for (vertex_index, vertex) in loaded.mesh.vertices.iter().enumerate() {
             comparison.record(
-                project_mesh_position(vertex.position, axis, angle, &loaded.projection),
-                binary64_reference::project_position(vertex.position, reference_context, angle),
-                position_bound_px(reference_context, vertex.position, angle),
+                project_mesh_position(
+                    vertex.position.map(fixed_to_f64),
+                    axis,
+                    angle,
+                    &loaded.projection,
+                ),
+                binary64_reference::project_position(
+                    positions[vertex_index],
+                    reference_context,
+                    angle,
+                ),
+                position_bound_px(reference_context, positions[vertex_index], angle),
                 &format!("frame {frame_index} vertex {vertex_index}"),
             );
         }

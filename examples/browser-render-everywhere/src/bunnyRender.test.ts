@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { canonicalJsonPort } from '@flyingrobots/geordi-core';
 import { describe, expect, it } from 'vitest';
 import {
   parseRenderFixtureAsciiPlyTriangleMesh,
+  parseRenderFixtureMeshAssetManifest,
+  RenderFixtureInvalidMeshAssetManifestError,
   type RenderFixtureMeshAssetManifest,
   type RenderFixtureMeshFixtureManifest,
 } from '@flyingrobots/geordi-render-fixture';
@@ -148,6 +152,38 @@ function makeFakeCanvas(context: FakeBunnyCanvasContext2D): HTMLCanvasElement {
 }
 
 describe('bunny render report', () => {
+  it('compares authored bounds before coordinate quantization', () => {
+    const asset = (name: string) =>
+      readFileSync(
+        new URL(`../../../fixtures/render-everywhere/assets/bounds-comparison/${name}`, import.meta.url),
+        'utf8',
+      );
+    const ply = asset('triangle.ply');
+    const manifest = asset('triangle.mesh.json');
+    const cases = canonicalJsonPort.parse(asset('vectors.json')) as {
+      firstX: string;
+      otherX: string;
+      minimumX: string;
+      maximumX: string;
+      matches: boolean;
+      invalidBounds?: boolean;
+    }[];
+    for (const { firstX, otherX, minimumX, maximumX, matches, invalidBounds } of cases) {
+      const mesh = parseRenderFixtureAsciiPlyTriangleMesh(
+        ply.replace('-0.0943643', firstX).replaceAll('0.0609346', otherX),
+      );
+      const source = manifest.replace('-0.0943643', minimumX).replace('0.0609346', maximumX);
+      if (invalidBounds) {
+        expect(() => parseRenderFixtureMeshAssetManifest(source)).toThrow(RenderFixtureInvalidMeshAssetManifestError);
+        continue;
+      }
+      const declared = parseRenderFixtureMeshAssetManifest(source);
+      const validate = () => createBunnyFrameReport(0, TEST_MESH_FIXTURE, declared, mesh);
+      if (matches) expect(validate).not.toThrow();
+      else expect(validate).toThrow(BunnyHarnessManifestMeshMismatchError);
+    }
+  });
+
   it('derives deterministic fixed-rate frame metadata', () => {
     const mesh = parseRenderFixtureAsciiPlyTriangleMesh(TEST_PLY_SOURCE);
 
