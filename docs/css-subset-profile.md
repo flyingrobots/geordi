@@ -1,8 +1,13 @@
-# Candidate document profile for `geordi-css-subset/1`
+# Document profile for `geordi-css-subset/1`
 
-**Decision pending.** James Ross owns the choice of authoring surface. The following
-recommendation targets static, styled reading pages. Ratification would give the HTML
-and CSS parsers a common acceptance boundary. [Decision #135](https://github.com/flyingrobots/geordi/issues/135)
+**Ratified** in [Decision #135](https://github.com/flyingrobots/geordi/issues/135).
+This profile defines the authoring acceptance boundary for static, styled reading pages
+and gives the HTML and CSS parsers a common contract. Links, lists, landmarks, and
+images are deferred to future profiles with deliberate semantics.
+
+`geordi-css-subset/1` governs only this static authoring format; it does not constrain
+the expressive power of Wesley's UI Scene IR or Geordi's underlying rendering
+capabilities.
 
 ## Two pages to judge the trade-off
 
