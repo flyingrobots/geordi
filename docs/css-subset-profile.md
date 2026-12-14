@@ -36,8 +36,12 @@ Allow a UTF-8 HTML document, optional HTML doctype, HTML comments and character
 references. Accept implied `html`, `head` and `body`. Stylesheets occur in
 `head > style` in source order. The visible elements accept only `id` and `class`.
 Reject inline styles, external stylesheets, scripts, event attributes and other
-elements or attributes at their source positions. Collapse normal text whitespace
-across adjacent inline text as for CSS `white-space: normal`. [HTML parser #138](https://github.com/flyingrobots/geordi/issues/138)
+elements or attributes at their source positions. Exact refusal category names
+and token-selection rules are owned by the parser and cascade contracts
+([HTML parser #138](https://github.com/flyingrobots/geordi/issues/138),
+[CSS parser #139](https://github.com/flyingrobots/geordi/issues/139),
+[Cascade #140](https://github.com/flyingrobots/geordi/issues/140)). Collapse
+normal text whitespace across adjacent inline text as for CSS `white-space: normal`.
 
 Accept stylesheet comments. A selector such as `.lead` is valid. Reject
 `p.lead`, `body p`, selector lists, pseudo-classes, at-rules and `!important`.
@@ -60,7 +64,8 @@ For the first version, restrict explicit box declarations (margin, padding, bord
 width and painted backgrounds) to elements whose computed display is block. Reject
 an unsupported inline box effect even when a matching rule sets it indirectly.
 The checked-in font pack offers `lato-regular` at weight 400. Selecting that ID
-with weight 700 must fail. Authors can style emphasis with a supported text
+with weight 700 must fail (the cascade contract #140 defines which declaration
+carries the reported byte offset). Authors can style emphasis with a supported text
 property. [Pinned font manifest](../fixtures/render-everywhere/assets/fonts/font-pack.geordi.json)
 
 ## Relation to the render law
@@ -80,9 +85,7 @@ quantization, line breaking and shaping laws. [Layout proposal](design/GEORDI_LA
 
 ## Ratification
 
-James Ross can accept the six choices above together, or amend a row before
-ratification. The product choice most visible in both pages is whether profile 1
-should ship static reading excerpts or also preserve links and lists. The latter
-requires extending the element and attribute table before calling either full page
-supported. Record the owner's decision here and on issue #135 before downstream
-implementations treat this draft as their contract.
+In [Decision #135](https://github.com/flyingrobots/geordi/issues/135), James Ross
+ratified all six choices in Profile 1 for static reading excerpts. Links, lists,
+landmarks, and images are deferred to future profiles. Unsupported inputs fail
+closed, and the README and Keep fixture limitations remain explicitly disclosed.

@@ -42,6 +42,9 @@ The completed strict-text profile renders positioned glyph runs. In
 Under Option C, the [render law](design/2026-11-render-law.md) requires an
 implementation-independent specification that owns the semantics. Rust serves as
 the reference implementation and establishes conformance vectors for the profile.
+`geordi-text-advance/1` covers single-line integer-advance layout without runtime
+shaping; the active shaping and text-prep boundaries below remain in force for
+`geordi-strict-positioned-glyph-run/1` and any future shaping profiles.
 
 ## Completed Capabilities
 
