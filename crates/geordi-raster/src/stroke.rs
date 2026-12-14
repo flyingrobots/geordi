@@ -24,6 +24,8 @@ pub enum Join {
 pub enum StrokeError {
     /// A stroke width must be nonnegative.
     NegativeWidth,
+    /// A dash list is empty, has a negative length, or has zero period.
+    InvalidDashPattern,
     /// An offset point is outside the signed Q24.8 coordinate range.
     CoordinateOverflow,
 }
@@ -99,28 +101,46 @@ pub fn stroke_polyline(
     cap: Cap,
     join: Join,
 ) -> Result<Path, StrokeError> {
-    let width = width.raw();
-    if width < 0 {
-        return Err(StrokeError::NegativeWidth);
-    }
     let mut path = Path::new();
-    if width == 0 {
-        return Ok(path);
-    }
-    let mut segments = points
+    stroke_into(&mut path, points, width.raw(), cap, join)?;
+    Ok(path)
+}
+
+fn segments(points: &[Point]) -> impl Iterator<Item = Segment> + '_ {
+    let mut edges = points
         .windows(2)
-        .filter(|pair| pair[0] != pair[1])
-        .map(|pair| Segment::new(pair[0], pair[1]))
+        .filter(|p| p[0] != p[1])
+        .map(|p| Segment::new(p[0], p[1]))
         .peekable();
-    let mut previous: Option<Segment> = None;
-    while let Some(mut segment) = segments.next() {
-        while let Some(next) = segments.next_if(|next| {
+    core::iter::from_fn(move || {
+        let mut segment = edges.next()?;
+        while let Some(next) = edges.next_if(|next| {
             segment.cross(*next) == 0
                 && segment.dx.signum() == next.dx.signum()
                 && segment.dy.signum() == next.dy.signum()
         }) {
             segment = Segment::new(segment.start, next.end);
         }
+        Some(segment)
+    })
+}
+
+fn stroke_into(
+    path: &mut Path,
+    points: &[Point],
+    width: i32,
+    cap: Cap,
+    join: Join,
+) -> Result<(), StrokeError> {
+    if width < 0 {
+        return Err(StrokeError::NegativeWidth);
+    }
+    if width == 0 {
+        return Ok(());
+    }
+    let mut segments = segments(points).peekable();
+    let mut previous: Option<Segment> = None;
+    while let Some(segment) = segments.next() {
         let start_extension = -i64::from(cap == Cap::Square && previous.is_none());
         let end_extension = i64::from(cap == Cap::Square && segments.peek().is_none());
         let a = segment.corner(segment.start, width, start_extension, 1)?;
@@ -134,12 +154,12 @@ pub fn stroke_polyline(
         path.close();
         if let Some(prev) = previous {
             match join {
-                Join::Bevel => add_bevel(&mut path, prev, segment, width)?,
+                Join::Bevel => add_bevel(path, prev, segment, width)?,
             }
         }
         previous = Some(segment);
     }
-    Ok(path)
+    Ok(())
 }
 
 fn add_bevel(
@@ -172,3 +192,7 @@ fn add_bevel(
 #[cfg(test)]
 #[path = "stroke_tests.rs"]
 mod tests;
+
+#[path = "dash.rs"]
+mod dash;
+pub use dash::stroke_dashed_polyline;

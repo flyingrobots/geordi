@@ -176,6 +176,44 @@ an empty path. The minimum positive width is one raw unit (1/256 pixel). Subpixe
 geometry can collapse during corner rounding or produce zero coverage in an individual
 pixel. Negative widths and corners outside signed Q24.8 return an error.
 
+## Dashed polyline strokes
+
+`stroke_dashed_polyline` accepts alternating dash and gap lengths and a signed
+start phase, all in raw Q24.8 coordinates. Start in the first dash and advance
+by the phase modulo the period. Repeat an odd-length list twice to recover its
+starting parity. Skip zero-length entries. Reject an empty list, a negative
+length, or a list whose period is zero.
+
+Dash phase and pattern consumption are defined in centerline arc-distance space.
+The cumulative painted distance before endpoint quantization must remain within
+one raw coordinate unit of the independently computed ideal distance over the
+supported path domain.
+
+Each emitted boundary is independently quantized according to the prescribed
+coordinate rounding rule. Quantization error must never feed back into dash
+phase or subsequent boundary placement.
+
+The aggregate Euclidean length of quantized segments carries no one-unit error
+guarantee. Positive-length intervals may collapse during quantization.
+
+Measure arc distance with 30 fractional bits below the raw coordinate unit.
+For a nonzero segment with squared raw length s, use the nearest integer to
+√(s × 2⁶⁰). Its integer square root k rounds up exactly when s × 2⁶⁰ − k² > k.
+Promote pattern lengths to the same units exactly. Because each segment's
+measured length is within ½ × 2⁻³⁰ raw units of its ideal Euclidean length,
+the cumulative centerline distance error stays strictly below 1 raw unit across
+the supported path domain (any path up to 2³⁰ segments). Carry the remaining
+distance in the current pattern entry from segment to segment, including
+across corners. Ignore repeated points and combine collinear edges continuing
+in the same direction before measuring them.
+
+At a boundary a distance u along a segment of measured length L, evaluate
+each coordinate as (start × L + delta × u) / L and round once to the
+nearest raw unit, ties toward positive infinity. Retain original vertices
+within each positive dash. A positive gap ends the dash; a zero gap does
+not split it. Stroke every resulting piece with the selected caps and joins.
+Fill all outlines together once with nonzero winding.
+
 ## Shape builders
 
 `Path::rect(x, y, width, height)` starts at the top left, traverses the top,
