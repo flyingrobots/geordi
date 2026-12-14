@@ -175,6 +175,7 @@ direction. Keep a change of direction at a foldback. Fewer than two distinct poi
 an empty path. The minimum positive width is one raw unit (1/256 pixel). Subpixel
 geometry can collapse during corner rounding or produce zero coverage in an individual
 pixel. Negative widths and corners outside signed Q24.8 return an error.
+
 ## Dashed polyline strokes
 
 `stroke_dashed_polyline` accepts alternating dash and gap lengths and a signed
