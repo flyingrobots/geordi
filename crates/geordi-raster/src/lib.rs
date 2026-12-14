@@ -18,7 +18,7 @@ pub use frame::{Frame, FrameError};
 pub use frame_hash::frame_hash_rgba8;
 pub use path::{FillRule, Path};
 pub use shapes::ShapeError;
-pub use stroke::{Cap, Join, StrokeError, stroke_polyline};
+pub use stroke::{Cap, Join, StrokeError, stroke_dashed_polyline, stroke_polyline};
 
 use bunny_num::FixedQ32_32;
 use core::num::TryFromIntError;
