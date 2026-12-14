@@ -26,18 +26,19 @@ general text.
 
 ## Strict text milestone decision
 
-The completed strict-text profile renders positioned glyph runs. The next milestone is
-pending James Ross's decision in [#70](https://github.com/flyingrobots/geordi/issues/70).
+The completed strict-text profile renders positioned glyph runs. In
+[#70](https://github.com/flyingrobots/geordi/issues/70), James Ross ratified
+**Option C (Deterministic runtime text)** as the next strict text milestone.
 
-| Option | What the next milestone delivers | Consequence |
+| Option | What the milestone delivers | Disposition |
 | --- | --- | --- |
-| A. Precomputed glyph runs in the IR | Add strict text nodes to `geordi-ir/1` and specify their numeric representation. | Applications still prepare strings before rendering. Existing glyph-run fixtures can test the new nodes. |
-| B. Production text preparation | Produce runs ahead of time with pinned font and shaping provenance under `geordi-text-prep-shaping-fingerprint/1`. | The build can reproduce shaping decisions. Runtime strings still require preparation. |
-| C. Deterministic runtime text | Specify single-line layout from pinned font bytes, integer advances and a versioned layout profile. | Echo-style runtime labels can be laid out directly. Complex shaping needs a later profile. |
+| A. Precomputed glyph runs in the IR | Add strict text nodes to `geordi-ir/1` and specify their numeric representation. | Deferred as a future IR capability; existing glyph-run fixtures remain independently verifiable inputs and conformance fixtures. |
+| B. Production text preparation | Produce runs ahead of time with pinned font and shaping provenance under `geordi-text-prep-shaping-fingerprint/1`. | Deferred as a future optimization and preparation pipeline. |
+| C. Deterministic runtime text | Specify single-line layout from pinned font bytes, integer advances, and a versioned layout profile (`geordi-text-advance/1`). | **Ratified** for the next milestone. Complex shaping, kerning, bidirectional text, and richer layout follow in later versioned profiles. |
 
-Under option C, the [render law](design/2026-11-render-law.md) requires an
-implementation-independent specification. A reference implementation can establish
-conformance vectors for the profile. Existing precomputed runs remain useful as fixtures.
+Under Option C, the [render law](design/2026-11-render-law.md) requires an
+implementation-independent specification that owns the semantics. Rust serves as
+the reference implementation and establishes conformance vectors for the profile.
 
 ## Completed Capabilities
 
