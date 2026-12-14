@@ -26,12 +26,10 @@ export default defineConfig({
     },
     {
       name: 'firefox',
-      grep: /@frame-hash\b/u,
       use: { ...devices['Desktop Firefox'] },
     },
     {
       name: 'webkit',
-      grep: /@frame-hash\b/u,
       timeout: 60_000,
       use: { ...devices['Desktop Safari'] },
     },

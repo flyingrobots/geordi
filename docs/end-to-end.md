@@ -674,7 +674,7 @@ The browser rendering path uses:
 
 - `@flyingrobots/geordi-core` for IR validation and shared domain types
 - `@flyingrobots/geordi-render-fixture` for fixture manifests and pixel probes
-- `geordi-raster-wasm` for canonical rectangle rendering
+- `geordi-raster-wasm` for canonical rectangle and strict-text rendering
 - `examples/browser-render-everywhere` for presenting and hashing the returned frame
 
 The strict text browser path is deliberately outside `scene.geordi.json` until the text proof
@@ -688,8 +688,8 @@ sequenceDiagram
   participant Font as Font Pack
   participant Evidence as Outline Evidence
   participant Policy as Probe Policy
-  participant Renderer as strictTextRender.ts
-  participant Canvas as Canvas Path API
+  participant Renderer as geordi-raster-wasm
+  participant Canvas as Canvas 2D presentation
   participant Gate as Playwright Gate
 
   Page->>Fixture: fetch geordi.strict-text.geordi.json
@@ -699,8 +699,10 @@ sequenceDiagram
   Fixture->>Fixture: validate profile, glyph runs, line boxes
   Font->>Font: verify content hashes and fixture font ids
   Evidence->>Evidence: validate commands, coverage, paint, bounds
-  Renderer->>Canvas: moveTo/lineTo/quadTo/cubicTo/closePath/fill
-  Gate->>Canvas: assert nonblank bounds and named probes
+  Page->>Renderer: render validated strict text and outline evidence
+  Renderer-->>Page: Dimensions and straight RGBA8 bytes
+  Page->>Canvas: putImageData
+  Gate->>Page: Check frame hash, nonblank bounds and named probes
   Gate->>Page: assert no fillText/strokeText/measureText/FontFace calls
 ```
 
@@ -712,7 +714,7 @@ sequenceDiagram
   participant Fixture as Hello-panel fixture
   participant Wasm as geordi-raster-wasm
   participant Canvas as Canvas 2D
-  participant Gate as Chromium
+  participant Gate as Playwright engines
   Page->>Fixture: Fetch manifest and original IR bytes
   Page->>Page: Validate IR and artifact hash
   Page->>Wasm: instantiateStreaming, allocate and copy raw bytes
@@ -720,7 +722,8 @@ sequenceDiagram
   Wasm-->>Page: Dimensions and straight RGBA8 bytes
   Page->>Page: Compute canonical frame hash
   Page->>Canvas: putImageData and set data-frame-hash
-  Gate->>Canvas: Check manifest hash, dimensions and exact pixel probes
+  Gate->>Page: Check manifest hash and exact probes from WASM bytes
+  Gate->>Canvas: Check dimensions and framebuffer upload
 ```
 
 The page displays an error if the WebAssembly module fails to load. Strict text and bunny rendering
@@ -1630,7 +1633,7 @@ The current repo does claim:
 - comparable bunny frame reports for sampled frames
 - nonblank smoke coverage for static and nonzero bunny frames
 - loud failure for unsupported runtime requirements
-- browser Canvas rendering of strict positioned glyph-run outline evidence without platform text APIs
+- browser WASM rendering of strict positioned glyph-run outline evidence without platform text APIs
 - native Rust software rendering of the same outline evidence
 - browser and native metadata parity for the canonical strict text fixture
 - browser and native coarse pixel probes for the strict text fixture

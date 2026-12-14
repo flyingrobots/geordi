@@ -88,7 +88,7 @@ export interface BrowserStrictTextRenderFixtureResult extends BrowserStrictTextO
 }
 
 export interface BrowserStrictTextRenderFixtureOptions {
-  readonly render?: typeof renderStrictTextWasm;
+  readonly render?: (fixture: string, evidence: string) => Promise<HTMLCanvasElement>;
   readonly assets: BrowserStrictTextRenderFixtureAssets;
   readonly fetchText: BrowserHarnessFetchText;
   readonly jsonPort?: JsonPort;
@@ -364,7 +364,7 @@ export async function renderBrowserStrictTextFixture(
     assertRenderFixtureStrictTextEvidenceLineBoxes({ evidence, fixture });
     const canvas = await (options.render ?? renderStrictTextWasm)(fixtureSource, evidenceSource);
     canvas.setAttribute('data-geordi-strict-text-canvas', 'true');
-    const report = strictTextOutlineReport(fixture, evidence, 'browser-wasm-outline-glyphs');
+    const report = strictTextOutlineReport(fixture, evidence);
     const metadata = await createStrictTextMetadataReport({
       evidenceSource,
       fixtureSource,
