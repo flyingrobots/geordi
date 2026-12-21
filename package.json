@@ -46,19 +46,19 @@
     "release": "turbo run build && changeset publish"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.1.0",
+    "@changesets/cli": "^3.2.0",
     "@flyingrobots/geordi-bijou-gpu": "workspace:*",
     "@flyingrobots/geordi-core": "workspace:*",
     "@flyingrobots/geordi-gpvue": "workspace:*",
     "@flyingrobots/geordi-render-fixture": "workspace:*",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
-    "@typescript-eslint/eslint-plugin": "^8.75.0",
-    "@typescript-eslint/parser": "^8.75.0",
+    "@typescript-eslint/eslint-plugin": "^8.76.0",
+    "@typescript-eslint/parser": "^8.76.0",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
-    "markdownlint-cli2": "0.24.2",
-    "turbo": "^2.11.14",
+    "markdownlint-cli2": "0.25.0",
+    "turbo": "^2.11.17",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }
